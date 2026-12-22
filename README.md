@@ -9,6 +9,10 @@ The [manual kernel workflow](.github/workflows/kernel.yml) uses standard Intel m
 * **SWEET board components** checks the pinned public header ABI, builds two experimental archives for ARM64 and ARM64e, checks imports, and runs synthetic memory, device and interrupt tests. These archives cover the board modules only. They cannot substitute for a complete platform library.
 * **RELEASE ARM64 SWEET** adds the target to a clean ephemeral Apple checkout and invokes the XNU build. This job propagates dependency and kernel failures. The native SDK supplies the tools. A separate temporary directory holds AvailabilityVersions, installed XNU headers and libfirehose. The [older component workflow](.github/workflows/macos.yml) exercises only the independent RAM-root checks.
 
+The full build uses Xcode 26.5 on macos-26-intel. Each manual run fetches the 1.18 GB [25F71 KDK image from a third-party mirror](https://github.com/dortania/KdkSupportPkg/releases/tag/25F71). [kdk.sh](board/kdk.sh) requires the pinned SHA-256, Apple's package signature, the [published Apple update CA fingerprint](https://support.apple.com/en-us/102130) and the expected release identity. It expands the package only on the temporary runner. The workflow does not install the KDK, upload its contents or substitute security headers from other releases.
+
+The board profile omits the optional Apple CPMU telemetry drivers. All security groups retain their upstream values. The overlay also preserves the pointer width in the selector and cache-dispatch paths. A host test exercises the five modified cache callbacks with synthetic values. A hardware callback provider still needs the same 64-bit interface.
+
 ## Board work
 
 [stage.py](board/stage.py) checks the exact upstream revision, registers the target, adds board modules to the platform expert and checks the paths changed. It leaves the Apple configuration files and security tree intact. The cache line and granule settings describe required geometry, subject to hardware verification. The target keeps the ARM64e call ABI and requires page-table protection, kernel integrity, and secure BSD root validation.

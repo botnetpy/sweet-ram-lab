@@ -6,6 +6,13 @@ test "$(uname -m)" = x86_64
 export DEVELOPER_DIR=/Applications/Xcode_26.5.app/Contents/Developer
 xcodebuild -version
 test "$(xcrun --sdk macosx --show-sdk-version)" = 26.5
+python3 - <<'PY'
+from pathlib import Path
+import subprocess
+sdk = Path(subprocess.check_output(["xcrun","--sdk","macosx","--show-sdk-path"],text=True).strip())
+for filename in ("TrustCache/API.h","CoreEntitlements/V2/API.h"):
+    print("SDK",filename,[str(f.relative_to(sdk)) for f in sdk.rglob(filename) if f.is_file()][:4])
+PY
 out=$(mktemp -d "$RUNNER_TEMP/xnu.XXXXXX")
 sdk="$out/overlay"
 mkdir "$sdk"
@@ -34,6 +41,13 @@ trial() {
     if test "$name" = kernel; then
         grep -m 1 'warning: .*reserved.*identifier' "$out/$name.log" | cut -c1-360 || true
         echo 'Compilation progress'
+        for src in monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff; do
+            if find xnu/BUILD -name "$src.o" -type f -print | grep -qi sweet; then
+                echo "SWEET object observed $src.o"
+            fi
+        done
+        find xnu/BUILD -path '*SWEET*' -type f \( -name 'config*.h' -o -name '*.cflags' -o -name '.CFLAGS' \) \
+            -exec grep -Eoh 'CONFIG_(PMAP_PPL|KERNEL_INTEGRITY|SECURE_BSD_ROOT|CPU_COUNTERS|SPTM)(=[[:digit:]]+)?' {} + | sort -u || true
         grep -E '(^|[[:space:]])(CC|CXX|C\+\+|AS|LD|MIG|IIG|COMPILE) ' "$out/$name.log" | tail -12 | cut -c1-180 || true
         find xnu/BUILD -type f -name '*.o' | wc -l
     fi

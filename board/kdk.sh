@@ -91,6 +91,11 @@ support = kit/"System/Library/KernelSupport"
 headers = list(kit.rglob("TrustCache/API.h"))
 print("Apple KDK 26.5 (25F71) expanded in temporary storage")
 print("TrustCache headers", [str(p.relative_to(kit)) for p in headers])
+for p in kit.rglob("*"):
+    if p.name.lower() not in ("trustcache","coreentitlements","libtrustcache.a"): continue
+    print("Related KDK item",p.relative_to(kit),"link",p.is_symlink())
+    if p.is_dir() and not p.is_symlink():
+        print("Related KDK header names",sorted(str(v.relative_to(p)) for v in p.rglob("*.h"))[:35])
 for name in ("CoreEntitlements/V2/API.h", "CoreEntitlements/V2/Kernel.h"):
     print(name, "present", any(p.is_file() for p in kit.rglob(name)))
 print("KernelSupport present", support.is_dir())

@@ -141,7 +141,7 @@ insert(mono, selector, '\n#endif')
 # These locals are assigned by live operations and consumed only by
 # particular debugging configurations. Preserve assignments and checks.
 release_locals = {
-    'iokit/Kernel/IOUserServer.cpp': {3255:'msgid',3560:'machid',4926:'ret',6598:'ret'},
+    'iokit/Kernel/IOUserServer.cpp': {3255:'msgid',3560:'machid',4926:'ret',6598:'ret',7519:'ret'},
     'osfmk/UserNotification/KUNCUserNotifications.c': {82:'kr'},
     'osfmk/kdp/kdp.c': {n:'cnt' for n in (444,478,512,934,976)}
 }
@@ -154,6 +154,71 @@ for path, sites in release_locals.items():
         lines.insert(n, f'#if defined(ARM64_BOARD_CONFIG_SWEET) && RELEASE\n#pragma unused({local})\n#endif\n')
     f.write_text(''.join(lines))
 changed = {defs,config,bsd,init,io,listing,cpu,mono,*release_locals}
+
+# A Qualcomm CPU has no Apple CPMU. Give doconf a board-specific profile
+# without Apple's performance-event, CPI or energy telemetry drivers.
+# Keep the complete upstream protection, logging and tracing settings.
+profile = (root/'config/MASTER.arm64.MacOSX').read_text()
+apple_pmu = '#  CPU_COUNTERS_BASE = [ config_cpu_counters config_pervasive_cpi config_pervasive_energy ]'
+if profile.count(apple_pmu) != 1:
+    raise SystemExit('unexpected Apple performance counter profile')
+sweet_profile = profile.replace(apple_pmu, '#  CPU_COUNTERS_BASE = [ ]')
+changes = [(a,b) for a,b in zip(profile.splitlines(),sweet_profile.splitlines()) if a!=b]
+if changes != [(apple_pmu,'#  CPU_COUNTERS_BASE = [ ]')]:
+    raise SystemExit('unexpected configuration change')
+with (root/'config/MASTER.arm64.sweet.MacOSX').open('x') as f:
+    f.write(sweet_profile)
+
+# Do not pretend all DMA is coherent. Retain actual cache operations. The
+# dispatcher's third and fourth arguments carry physical addresses and
+# kernel pointers. A SWEET provider must use the same 64-bit ABI.
+machine = 'osfmk/arm/machine_routines.h'
+cache = 'osfmk/arm/caches.c'
+def native_width(path, original, wide):
+    if wide == original: raise ValueError('unchanged cache operation')
+    insert(path, '\n'+original+'\n', '\n#if defined(ARM64_BOARD_CONFIG_SWEET)\n'+wide+'\n#else', before=True)
+    insert(path, '\n#else\n'+original+'\n', '#endif\n')
+
+proto, = re.findall(r'^typedef void \(\*cache_dispatch_t\)\(.*;$', (root/machine).read_text(), re.M)
+native_width(machine, proto, proto.replace('unsigned int param','uintptr_t param'))
+sites = [s for s in (root/cache).read_text().splitlines()
+         if '->cpu_cache_dispatch(' in s and ('(unsigned int) paddr' in s or '(unsigned int)&cache_size' in s)]
+if len(sites) != 5: raise ValueError('unexpected cache dispatch count')
+for site in sites:
+    native_width(cache,site,site.replace('(unsigned int) paddr','(uintptr_t)paddr')
+                              .replace('(unsigned)count','(uintptr_t)count')
+                              .replace('(unsigned int)&cache_size','(uintptr_t)&cache_size'))
+changed.update({machine,cache})
+prototype, = re.findall(r'^typedef void \(\*cache_dispatch_t\)\(.*uintptr_t param1\);$', (root/machine).read_text(), re.M)
+calls = [line.strip().replace('cpu_data_ptr->cpu_cache_dispatch(cpu_data_ptr->cpu_id,','dispatch(0,')
+         for line in (root/cache).read_text().splitlines() if '->cpu_cache_dispatch(' in line and '(uintptr_t)' in line]
+if len(calls) != 5:
+    raise ValueError('unexpected SWEET cache ABI')
+probe = '''#include <stdint.h>
+typedef int cpu_id_t;
+enum {CacheConfig, CacheConfigSize, CacheCleanRegion, CacheCleanFlushRegion};
+''' + prototype + '''
+static int bad, seen;
+static uintptr_t expected;
+static void callback(cpu_id_t cpu, unsigned select, uintptr_t a, uintptr_t b) {
+    if (cpu || (select == CacheConfig ? (a != CacheConfigSize || b != expected) :
+        (a != UINT64_C(0x101100000) || b != 4096))) bad++;
+    seen++;
+}
+int main(void) {
+    cache_dispatch_t dispatch = callback;
+    uintptr_t paddr = UINT64_C(0x101100000), count = 4096;
+    unsigned int cache_size = 0;
+    expected = (uintptr_t)&cache_size;
+''' + '\n'.join(calls) + '''
+    return bad || seen != 5;
+}
+'''
+out = Path(os.environ['RUNNER_TEMP'])/'cache_abi_check'
+subprocess.run(['xcrun','clang','-x','c','-std=c11','-Wall','-Wextra','-Werror','-','-o',str(out)],
+               input=probe,text=True,check=True)
+subprocess.run([out],check=True)
+print("Cache callback model passed five 64-bit address and pointer checks")
 changed |= restrict_storage(root,insert)
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')
