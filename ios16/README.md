@@ -13,6 +13,8 @@ This workflow stays separate from the 12377 ARM64e experiment. The [reference to
 
 ## Boot contract
 
+The SWEET profile omits unsupported Apple profiling counters. Xcode's suggestions for C++ override annotations and its stricter legacy function-pointer cast warnings remain visible during the 8796 build. Those call sites require review before device use.
+
 The input and kernel command fields are both 608 bytes. Only `rd=md0` followed by zeros is accepted. The loader places the 16 MiB test volume at the first 16 KiB boundary after the kernel. A page each follows for the Apple Device Tree and the 736-byte boot argument structure. The tree contains the physical disk address while the kernel receives the tree's virtual address. A loader must supply validated memory ownership, mappings, authenticated contents and fresh entropy before any handoff.
 
 The read-only driver gates and root-selection checks limit registration to one memory device. The VFS guard limits the initial attempt to the HFS provider, rejects device substitution and requires a read-only mount. A separate trusted platform response is mandatory. The HFSX test recognizes a narrow synthetic catalog. Mount support and authentication still require real implementations.

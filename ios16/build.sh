@@ -95,8 +95,21 @@ with open(logfile,errors='replace') as log:
 print('SWEET16',name,'exit',rc,'distinct diagnostic lines',len(errors),
       'failed targets',len(failed),'warnings',sum(warnings.values()))
 if rc:
-    for msg,n in errors.most_common(50):
+    groups = Counter()
+    examples = {}
+    for msg,n in errors.most_common():
+        warning = re.search(r'\[-Werror,(-W[^]]+)',msg)
+        kind = warning[1] if warning else re.split(r'(?:fatal )?error: ',msg)[-1]
+        kind = re.sub(r'\b0[xX][0-9a-fA-F]+\b|\b\d+\b','N',kind)
+        groups[kind] += n
+        examples.setdefault(kind,msg)
+    for kind,n in groups.most_common(48):
+        msg = examples[kind]
         print('SWEET16 error',n,msg)
+    for path in ('sweet_', 'handoff.', 'memdev.', 'IOKitBSDInit.', 'bsd_init.', 'arm_init.', 'vfs_subr.'):
+        selected = [s for s in errors if path in s and '-Werror,' not in s]
+        for msg in selected[:4]:
+            print('SWEET16 board diagnostic',msg)
     for target,n in failed.most_common(16):
         print('SWEET16 failed target',n,target)
     if warnings:
@@ -108,6 +121,15 @@ if name == 'kernel':
     board = {'sweet_boot','sweet_adt','sweet_irq','sweet_irq_el1','handoff',
              'sweet_binding','memdev','vfs_subr','arm_init','IOKitBSDInit','bsd_init'}
     print('SWEET16 observed units',sorted(p.name for p in paths if p.stem in board and p.suffix in {'.o','.cpo'}))
+    for opt in ('CONFIG_ENFORCE_SIGNED_CODE','CONFIG_KERNEL_INTEGRITY','CONFIG_SECURE_BSD_ROOT',
+                'CONFIG_PMAP_PPL','KPC','KPERF','CONFIG_EMBEDDED'):
+        definitions = set()
+        for file in paths:
+            if file.name not in ('.CFLAGS','config.h','config.cflags','config.cppflags'):
+                continue
+            definitions.update(re.findall(r'(?:-D|#define[ \t]+)'+opt+r'(?:[= \t]+([01]))?\b',file.read_text(errors='replace')))
+        if definitions:
+            print('SWEET16 generated option',opt,sorted(definitions))
     print('SWEET16 nonempty object files excluding genassym',counts['.o'],counts['.cpo'])
     print('SWEET16 raw linker product present',
           any(p.name == 'kernel.release.sweet.unstripped.noctf' for p in paths))

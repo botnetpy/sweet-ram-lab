@@ -37,6 +37,13 @@ if body.count(field) != 1 or body.count("bool reserved10;") != 2:
     raise SystemExit("Unexpected pmap layout")
 pmap.write_text(body.replace(field, field.replace("reserved10", "reserved_rosetta")))
 print("SWEET16 retained automatic zero-initialization and disambiguated one pmap padding name")
+# These newer Xcode diagnostics stay visible for the imported 8796 source.
+# Keep -Werror for all other categories. Do not change runtime CFI flags.
+insert(defs, "\nCWARNFLAGS_STD = ", """
+ifeq ($(CURRENT_MACHINE_CONFIG),SWEET)
+WARNFLAGS_STD := $(WARNFLAGS_STD) -Wno-error=suggest-override -Wno-error=suggest-destructor-override -Wno-error=cast-function-type-strict -fno-caret-diagnostics
+endif
+""", True)
 insert(defs, "SUPPORTED_ARM64_MACHINE_CONFIGS = BCM2837 T6000 T8101 T8103 VMAPPLE", " SWEET")
 insert(defs, "MACHINE_FLAGS_ARM64_BCM2837 = -DARM64_BOARD_CONFIG_BCM2837", """
 MACHINE_FLAGS_ARM64_SWEET = -DARM64_BOARD_CONFIG_SWEET -DSWEET_XNU_8796 -march=armv8.2-a""")
@@ -57,8 +64,13 @@ insert("osfmk/arm64/proc_reg.h", "#elif defined (BCM2837) /* Raspberry Pi 3 */",
 
 """, True)
 
-# Keep the full mobile profile. Trust providers still have to be supplied.
+# Preserve mobile protections. No Apple KPC or KPERF counter backend is
+# available on this board. Do not invent a hardware counter count.
 mobile = (root/"config/MASTER.arm64").read_text()
+perf = "#  PERF_DBG_BASE =  [ mach_kdp config_serial_kdp PERFMON_BASE kperf kpc ]"
+if mobile.count(perf) != 1:
+    raise SystemExit("Unexpected performance configuration")
+mobile = mobile.replace(perf, "#  PERF_DBG_BASE =  [ mach_kdp config_serial_kdp ]")
 for flag in ("config_pmap_ppl", "config_enforce_signed_code", "config_embedded",
              "config_secure_bsd_root", "kernel_integrity"):
     if flag not in mobile:
@@ -112,7 +124,7 @@ with (root/listing).open("a") as table:
         target = dest/("sweet_binding.c" if src.name == "binding.c" else src.name)
         target.write_text("#if defined(ARM64_BOARD_CONFIG_SWEET)\n"+src.read_text()+"\n#endif\n")
         table.write("\n"+target.relative_to(root).as_posix()+" standard\n")
-print("SWEET16 staged six kernel units plus the unchanged mobile profile and checked startup ordering")
+print("SWEET16 staged six kernel units and checked startup ordering. No Apple performance counters.")
 print("SWEET16 no flash storage, persistent logger, HFS provider or firmware supplied by this board")
 
 # Close the second (per-filesystem) retry loop inside vfs_mountroot as
