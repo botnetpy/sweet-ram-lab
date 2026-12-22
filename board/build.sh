@@ -61,6 +61,7 @@ wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot
 wanted.update('IOPolledInterface cpuid machine_routines_common sleh pcb kperfbsd kern_descrip systrace kern_sysctl kern_mib thread_call unix_signal frag6 necp trie_utility model_dep callstack OSNumber classq_fq_codel tcp_prague'.split())
 wanted.update('pe_serial status vm_shared_region vm_shared_region_pager sysctl'.split())
 wanted.update('sweet_gate sweet_policy machine_routines'.split())
+gate_objects = []
 for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
@@ -74,10 +75,7 @@ for obj in files:
                 ('_sweet_vendor_boot_plan', '_sweet_vendor_read_protected', '_sweet_seal_evidence')):
             raise SystemExit('Missing authenticated hardware dependency')
         if obj.stem == 'sweet_gate':
-            symbols = subprocess.check_output(['xcrun','nm','-m',str(obj)],text=True).splitlines()
-            if not any('(__DATA,__const)' in s and '_sweet_pinned_plan' in s for s in symbols):
-                raise SystemExit('Missing late-constant kernel boot plan')
-            print('SWEET kernel pin verified in __DATA,__const')
+            gate_objects.append(str(obj))
     if obj.stem=='arm_init':
         imports = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
         inputs = {'_sweet_adt_check_seeded_bank':'PE device tree',
@@ -110,6 +108,10 @@ for f in files:
             seen[name] += 1
 for name,count in seen.items():
     print('SWEET dependency files',name,count)
+if not gate_objects:
+    raise SystemExit('Missing SWEET verifier object')
+subprocess.run(['python3','board/monitor/check_pin.py',*gate_objects],check=True)
+print('SWEET kernel pin verified in __DATA,__const')
 PY
         find xnu/BUILD -path '*SWEET*' -type f \( -name 'config*.h' -o -name '*.cflags' -o -name '.CFLAGS' \) \
             -exec grep -Eoh 'CONFIG_(PMAP_PPL|KERNEL_INTEGRITY|SECURE_BSD_ROOT|CPU_COUNTERS|SPTM)(=[[:digit:]]+)?' {} + | sort -u || true

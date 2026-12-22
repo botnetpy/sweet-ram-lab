@@ -20,4 +20,6 @@ The first accepted reset response pins the entire plan for this boot. Lockdown a
 
 Each kernel test starts a new host process. This includes fourteen cases in which the plan and proof switch together at lockdown or at root verification. There is no in-process reset API.
 
+[The placement check](check_pin.py) distinguishes native Mach-O from LLVM bitcode. The [release build uses link-time optimization](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/makedefs/MakeInc.def#L1289-L1319). For bitcode the check reads the retained variable and its declared section through Clang. An actual linked kernel would require a separate inspection of the [final segment mapping](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/makedefs/MakeInc.def#L1045-L1061) and runtime protection.
+
 [The runner](check.sh) runs sanitizer tests on synthetic evidence, deliberately checks that a link without both vendor symbols fails, builds three freestanding ARM64 ELF objects and an ARM64e verifier, and inspects the symbols. Synthetic providers are confined to host test files. There is no firmware image, device operation or working reset vector. No component establishes Apple pointer authentication or platform compatibility.

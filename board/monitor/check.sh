@@ -62,8 +62,10 @@ xcrun clang "${flags[@]}" -I "$out/headers" -target arm64e-apple-macos26.5 -O2 -
     -ftrivial-auto-var-init=zero -c "$d/gate.c" -o "$out/gate.macho"
 xcrun lipo "$out/gate.macho" -verify_arch arm64e
 xcrun nm -uj "$out/gate.macho" > "$out/imports"
-xcrun nm -m "$out/gate.macho" > "$out/defined"
-grep -F '(__DATA,__const)' "$out/defined" | grep -F '_sweet_pinned_plan'
+xcrun clang "${flags[@]}" -I "$out/headers" -target arm64e-apple-macos26.5 -O2 -ffreestanding \
+    -fno-builtin -mkernel -mgeneral-regs-only -fstack-protector-strong -flto \
+    -ftrivial-auto-var-init=zero -c "$d/gate.c" -o "$out/gate.lto.o"
+python3 "$d/check_pin.py" "$out/gate.macho" "$out/gate.lto.o"
 echo 'ARM64e pinned plan is in the XNU late-constant section.'
 for symbol in _sweet_vendor_boot_plan _sweet_vendor_read_protected _sweet_seal_evidence; do
     grep -Fxq "$symbol" "$out/imports"
