@@ -46,10 +46,13 @@ hdiutil detach "$vol"
 trap - EXIT
 python3 - "$work/expanded" <<'PY'
 from pathlib import Path
-import os, sys
+import mmap, os, sys, plistlib
 from xml.etree import ElementTree
 root = Path(sys.argv[1]).resolve()
 kits = [p for p in root.rglob("KDK_26.5_25F71.kdk") if p.is_dir() and not p.is_symlink()]
+direct = root/"KDK.pkg/Payload"
+if not kits and (direct/"System/Library/KernelSupport").is_dir():
+    kits.append(direct)
 if not kits:
     for f in root.rglob("PackageInfo"):
         if not f.is_file() or f.is_symlink(): continue
@@ -63,6 +66,25 @@ if len(kits) != 1:
     raise SystemExit("Expected macOS 26.5 build 25F71 payload")
 kit = kits[0].resolve()
 kit.relative_to(root)
+observed = False
+for plist in (kit/"KDKInfo.plist", kit/"System/Library/CoreServices/SystemVersion.plist"):
+    if not plist.is_file(): continue
+    data = plistlib.loads(plist.read_bytes())
+    for key in ("ProductBuildVersion","BuildVersion","Build"):
+        build = data.get(key)
+        if not isinstance(build, str): continue
+        print(plist.name, key, build)
+        if build == "25F71": observed = True
+found = []
+for kernel in sorted((kit/"System/Library/Kernels").glob("kernel.*")):
+    if kernel.is_symlink() or not kernel.is_file() or kernel.stat().st_size < 1024: continue
+    with kernel.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as view:
+        if view.find(b"xnu-12377.121.6~2/RELEASE_ARM64_") >= 0:
+            observed = True
+            found.append(kernel.name)
+print("Matching ARM64 XNU 12377.121.6~2 images",found)
+if not observed:
+    raise SystemExit("No matching Apple build identifier in KDK")
 alias = root.parent/"KDK_26.5_25F71.kdk"
 alias.symlink_to(kit, target_is_directory=True)
 support = kit/"System/Library/KernelSupport"
