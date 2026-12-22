@@ -51,3 +51,5 @@ jobs:
         run: python3 board/stage.py
       - name: Check the platform library and early tree validation
         run: bash board/platform.sh
+      - name: Test isolated API contracts and pinned public AMFI declarations
+        run: bash board/interfaces/check.sh
