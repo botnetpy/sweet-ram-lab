@@ -27,10 +27,15 @@ with open(sys.argv[1],errors='replace') as stream:
         if re.match(r'^(ld(64)?|libtool): ',line) and 'warning:' not in line:
             message = re.sub(r'/\S+/','',line.strip())[:200]
             link_issues[message] += 1
-        match = re.match(r'\s*"(_[A-Za-z0-9_$.]+)", referenced from:',line)
+        # Darwin's linker renders C++ methods as readable signatures by
+        # default. Preserve type and method information rather than silently
+        # dropping names with spaces, parentheses, colons or virtual tables.
+        match = re.search(r'"([^"\n]{1,1024})",\s*referenced from:',line)
         if match:
-            symbols.add(match[1])
-            pending = match[1]
+            pending = re.sub(r'[^A-Za-z0-9_ .$:@<>,&*~()\[\]+=-]','?',match[1])
+            symbols.add(pending)
+        if 'Undefined symbols for architecture' in line:
+            print('SWEET linker reported an undefined-symbol block')
         if 'error:' in line or 'fatal error:' in line:
             line = line.rsplit(root,1)[-1].strip()
             line = re.sub(r'/Users/runner/[^ :]+/', '', line)
@@ -59,7 +64,10 @@ for name,n in failed.most_common(90):
     print('Failed target',n,name)
 for message,n in link_issues.most_common(20):
     print('Linker diagnostic',n,message)
-print('Distinct unresolved names reported',len(symbols))
+if not symbols and any('symbol(s) not found' in s for s in link_issues):
+    print('SWEET unresolved count unknown, no linker names parsed')
+else:
+    print('Distinct unresolved names reported',len(symbols))
 for name in sorted(symbols,key=lambda name:(not name.startswith('_sweet_'),name))[:300]:
     print('Unresolved symbol',name[:128])
     if name in consumers:

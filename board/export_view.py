@@ -13,7 +13,11 @@ _SHA256 = 'd9b0627edae96148126d5aa14f1c349ccb1197e88214de22a2ecd2a898627e13'
 # Exact, one-based lines in the pinned ARM64 private ABI. No prefix filtering.
 # 93-108 are the private IOMMU client API, 110-138 NVMe, SART and DART,
 # 143 UAT. Keep pmap_cache_attributes (109) and the generic Private.exports.
-_LINES = {*range(93, 109), *range(110, 139), 143}
+_C_LINES = {*range(93, 109), *range(110, 139), 143}
+# The unavailable Apple UAT class is separate from the C descriptor.
+# Keep the four adjacent buffer/guard-page methods, which XNU implements.
+_UAT_LINES = set(range(150,169))
+_LINES = _C_LINES | _UAT_LINES
 _QUERIES = {'_pmap_has_iofilter_protected_write', '_pmap_cs_configuration'}
 
 
@@ -23,9 +27,13 @@ def _projection(root):
     if source.is_symlink() or hashlib.sha256(data).hexdigest() != _SHA256:
         raise ValueError('Unexpected upstream ARM64 private ABI')
     lines = dict(enumerate(data.splitlines(keepends=True), 1))
-    omitted = {lines[n].decode('ascii').strip() for n in _LINES}
-    if len(omitted) != 46 or not all(re.fullmatch(r'_[a-z0-9_]+', n) for n in omitted):
+    c = {lines[n].decode('ascii').strip() for n in _C_LINES}
+    uat = {lines[n].decode('ascii').strip() for n in _UAT_LINES}
+    if len(c) != 46 or not all(re.fullmatch(r'_[a-z0-9_]+', n) for n in c):
         raise ValueError('Unexpected private peripheral declarations')
+    if len(uat)!=19 or not all(re.fullmatch(r'__Z(?:N|TV)26IOUnifiedAddressTranslator[A-Za-z0-9_]*',n) for n in uat):
+        raise ValueError('Unexpected private UAT declarations')
+    omitted = c | uat
     return b''.join(value for n, value in lines.items() if n not in _LINES), omitted
 
 
@@ -35,7 +43,8 @@ def stage_view(root, insert):
     projected, omitted = _projection(root)
     # Source hits can be comments, inactive conditionals or declarations.
     # Always check actual object imports independently in audit().
-    pattern = r'(^|[^[:alnum:]_])_?(' + '|'.join(sorted(n[1:] for n in omitted)) + r')([^[:alnum:]_]|$)'
+    terms = sorted(n[1:] for n in omitted if not n.startswith('__Z')) + ['IOUnifiedAddressTranslator']
+    pattern = r'(^|[^[:alnum:]_])_?(' + '|'.join(terms) + r')([^[:alnum:]_]|$)'
     hits = subprocess.run(
         ['git', '-C', str(root), 'grep', '-IlE', pattern, '--',
          '*.c', '*.cpp', '*.cc', '*.h', '*.hpp', '*.s', '*.S', '*.inc'],
@@ -87,7 +96,7 @@ def _imports(paths, omitted):
             if line.strip() and not line.rstrip().endswith(': no symbols'):
                 raise ValueError('Incomplete nm inspection: ' + line)
         names = set(result.stdout.split())
-        if names & omitted:
+        if names & omitted or any('26IOUnifiedAddressTranslator' in s for s in names):
             raise ValueError(f'Live import of unavailable peripheral API {sorted(names & omitted)} '
                              f'in {[p.name for p in group]}')
         observed.update(names)
@@ -124,6 +133,21 @@ def audit(root, build, archive):
     objects = sorted(compiled_inputs(p for p in files if p.suffix in ('.o', '.cpo', '.a')))
     seen = _imports(objects, omitted)
     _imports([archive], omitted)
+    defined = set()
+    for k in range(0,len(objects),48):
+        defs = subprocess.check_output(['xcrun','nm','-gUj',*objects[k:k+48]],
+                                       text=True,stderr=subprocess.DEVNULL)
+        defined.update(defs.split())
+    board_defs = set(subprocess.check_output(['xcrun','nm','-gUj',archive],text=True).split())
+    required_drivers = {'_sweet_platform_exchange','_sweet_vendor_cpu_tunables',
+                        '_sweet_vendor_pac_bootstrap','_sweet_vendor_pac_switch',
+                        '_sweet_vendor_pac_disable_jop','_sweet_vendor_pac_enable_jop'}
+    if required_drivers - (board_defs & seen):
+        raise ValueError('Missing SWEET client import or archive definition')
+    print('SWEET verified all six reference and definition pairs before final linkage')
+    if any('26IOUnifiedAddressTranslator' in n for n in (defined | board_defs)):
+        raise ValueError('Unexpected Apple UAT definition, review the board ABI')
+    print('SWEET absent UAT class checked against 19 C++ declarations, definitions and imports')
     tb = Path(os.environ['SWEET_TIGHTBEAM_DIR'])/'libTightbeam.a'
     deps = subprocess.check_output(['xcrun','nm','-arch','arm64e','-uj',tb],text=True)
     if omitted & set(deps.split()):
@@ -143,6 +167,11 @@ def audit(root, build, archive):
     kpi = lists[0]
     exports = set(kpi.read_text().splitlines())
     aliases = set(kpi.with_name('all-alias.exp').read_text().split())
+    candidates = sorted(n for n in exports if n.startswith('__Z') and
+                        '*' not in n and n not in defined | board_defs | aliases)
+    print('SWEET C++ export candidates outside board and kernel inputs', len(candidates))
+    for n in candidates[:36]:
+        print('SWEET external C++ candidate',n[:142])
     records = plistlib.loads((kpi.parent / 'config/Private.symbolset.plist').read_bytes())['Symbols']
     private = {value if key != 'SymbolPrefix' else value + '*'
                for record in records for key, value in record.items()}
