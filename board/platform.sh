@@ -6,7 +6,7 @@ test "$RUNNER_OS" = macOS
 export DEVELOPER_DIR=/Applications/Xcode_26.5.app/Contents/Developer
 test "$(xcrun --sdk macosx --show-sdk-version)" = 26.5
 out=$(mktemp -d "$RUNNER_TEMP/boardlib.XXXXXX")
-flags=(-I . -std=c11 -Wall -Wextra -Werror -Wmissing-prototypes)
+flags=(-I . -I board/platform -std=c11 -Wall -Wextra -Werror -Wmissing-prototypes)
 p=board/platform
 exercise() {
     local kind=$1
@@ -21,6 +21,8 @@ exercise entitlements "$p"/entitlements/{sweet_entitlements,test_entitlements}.c
 exercise monitor "$p"/{sweet_monitor,test_monitor}.c
 exercise geometry -I xnu/pexpert -DARM64_BOARD_CONFIG_SWEET "$p"/adt/{sweet_adt,test_adt}.c
 bash board/cache/check.sh
+bash board/affinity/check.sh
+bash board/hfsx/check.sh
 
 # Compile only production units. Apple KDK contents and test harnesses are
 # deliberately excluded. Check that the compiler selected authenticated calls.
@@ -32,6 +34,7 @@ _Static_assert(sizeof(void*) == 8, "requires LP64");
 EOF
 objs=()
 for src in board/boot/sweet_boot.c board/cache/sweet_cache.c board/reject/reject.c \
+           board/channel/entry.c board/channel/exchange.c board/hfsx/sweet_hfsx.c \
            board/irq/sweet_irq{,_el1}.c "$p/sweet_monitor.c" \
            "$p/adt/sweet_adt.c" "$p/trust/sweet_tc.c" "$p/entitlements/sweet_entitlements.c"; do
     obj="$out/$(basename "$src" .c).o"
@@ -41,6 +44,7 @@ for src in board/boot/sweet_boot.c board/cache/sweet_cache.c board/reject/reject
     objs+=("$obj")
 done
 bash board/reject/check.sh "$out/reject.o"
+bash board/channel/check.sh "$out/entry.o" "$out/exchange.o"
 archive="$out/libSWEET.os.RELEASE.a"
 xcrun libtool -static -o "$archive" "${objs[@]}"
 xcrun lipo "$archive" -verify_arch arm64e
@@ -57,5 +61,5 @@ fi
 echo "Verified ARM64e board archive members and $(wc -l < "$out/exports" | tr -d ' ') exports"
 bash board/monitor/check.sh
 (cd "$out" && shasum -a 256 libSWEET.os.RELEASE.a) | tee -a "$GITHUB_STEP_SUMMARY"
-echo 'Partial board library only. No monitor firmware or Apple security provider is linked.' >> "$GITHUB_STEP_SUMMARY"
+echo 'Client drivers only. No secure monitor firmware or Apple security provider is linked.' >> "$GITHUB_STEP_SUMMARY"
 printf 'SWEET_BOARD_ARCHIVE=%s\n' "$archive" >> "$GITHUB_ENV"

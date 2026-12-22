@@ -127,7 +127,8 @@ static int metadata(struct cursor *c, const struct bank *expected)
     const unsigned char *ram = field(c,"RAMDisk",16);
     if (!ram) return 0;
     uint64_t lo = le64(base), size = le64(span), addr = le64(ram);
-    if (!lo || (lo & ((UINT64_C(1) << 25) - 1)) ||
+    if (lo < (UINT64_C(1) << 32) || (lo & ((UINT64_C(1) << 25) - 1)) ||
+        lo >= (UINT64_C(1) << 40) || size > (UINT64_C(1) << 40) - lo ||
         ((size | addr) & (PAGE_BYTES - 1)) || size > UINT64_MAX - lo ||
         size <= IMAGE_BYTES + 2 * PAGE_BYTES || le64(ram+8) != IMAGE_BYTES ||
         addr <= lo || addr - lo > size - IMAGE_BYTES - 2 * PAGE_BYTES) return 0;

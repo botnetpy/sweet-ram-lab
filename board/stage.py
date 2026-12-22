@@ -12,6 +12,7 @@ from platform_sources import add_platform_sources
 from sweet_selectors import apply_selectors
 from sweet_width import apply_width
 from monitor.attach import attach
+from affinity.attach import attach as attach_affinity
 from export_view import stage_view
 
 root = Path('xnu')
@@ -276,10 +277,28 @@ changed |= restrict_storage(root,insert)
 changed |= apply_cpu(root,insert)
 changed |= require_protected_cpu(root,insert)
 changed |= add_platform_sources(root,insert)
+changed |= attach_affinity(root,insert)
+# Cold entry must be an explicit launch under the new monitor contract.
+# This marker only prevents accidental invocation. No authentication
+# decision is based on it. The firmware must authenticate before launch.
+insert('osfmk/arm64/start.s','Lsweet_cold_cpu0:\n','''    movz x14, #0x0001
+    movk x14, #0x5445, lsl #16
+    movk x14, #0x4545, lsl #32
+    movk x14, #0x5357, lsl #48
+    cmp x3, x14
+    b.ne Lsweet_cold_stop
+''')
 changed |= apply_arithmetic(root,insert)
 changed |= apply_width(root,insert)
 changed |= apply_selectors(root,insert)
 changed |= attach(root,dest,listing,insert)
+shutil.copyfile(board/'hfsx/sweet_hfsx.h',dest/'sweet_hfsx.h')
+handoff = (dest/'handoff.c').relative_to(root)
+insert(handoff,'#include "gate.h"\n','#include "sweet_hfsx.h"\n')
+insert(handoff,'    struct lab_input request = {\n','''    /* Only after the protected mapping and each translation are verified. */
+    if (sweet_hfsx_preflight((const void *)(uintptr_t)va, (size_t)SWEET_LAB_DISK_BYTES)
+        != SWEET_HFSX_CANDIDATE) return 0;
+''',before=True)
 changed |= stage_view(root,insert)
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')

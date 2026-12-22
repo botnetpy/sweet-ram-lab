@@ -1,0 +1,175 @@
+/* Register-only entry points for a new, mandatory EL2 firmware contract.
+ * No Qualcomm or Apple firmware IDs. No key bytes or MMIO. See README.md.
+ * All calls require the trusted EL2 peer. Never issue a private operation
+ * before the standard SMCCC hypervisor vendor discovery has matched.
+ *
+ * Keep these as file-scope assembly so Xcode emits kernel ABI objects.
+ * The bootstrap runs with translation disabled, without a C stack.
+ */
+#if !defined(__arm64e__) || !__has_feature(ptrauth_calls)
+#error Protected SWEET kernel ABI required
+#endif
+#define LINE(s) s "\n"
+#define FUNCTION(n) LINE(".p2align 2") LINE(".globl _sweet_vendor_" n) \
+                    LINE("_sweet_vendor_" n ":") LINE("hint #34")
+#define PEER(op) LINE("movz w0, #" op) LINE("movk w0, #0xc600, lsl #16") \
+                 LINE("dsb sy") LINE("hvc #0") LINE("isb")
+#define COMPARE(reg,lo,hi) LINE("movz w8, #" lo) LINE("movk w8, #" hi ", lsl #16") \
+                           LINE("cmp " reg ", w8") LINE("b.ne Ldenyboot")
+__asm__(
+    LINE(".text")
+    FUNCTION("pac_bootstrap")
+    LINE("mrs x8, CurrentEL")
+    LINE("cmp x8, #4")
+    LINE("b.ne Ldenyboot")
+    /* Require architected address and generic authentication, 16 KiB
+     * translation and the TCR IPS used by this particular kernel. This
+     * profile accepts the original QARMA5 encodings only. */
+    LINE("mrs x8, ID_AA64ISAR1_EL1")
+    LINE("ubfx x9, x8, #4, #8")
+    LINE("cmp x9, #1")
+    LINE("b.ne Ldenyboot")
+    LINE("ubfx x9, x8, #24, #8")
+    LINE("cmp x9, #1")
+    LINE("b.ne Ldenyboot")
+    LINE("mrs x8, ID_AA64MMFR0_EL1")
+    LINE("and x9, x8, #15")
+    LINE("sub x9, x9, #2")
+    LINE("cmp x9, #3")
+    LINE("b.hi Ldenyboot")
+    LINE("ubfx x9, x8, #20, #4")
+    LINE("sub x9, x9, #1")
+    LINE("cmp x9, #1")
+    LINE("b.hi Ldenyboot")
+    LINE("mrs x8, CTR_EL0")
+    LINE("ubfx x9, x8, #16, #4")
+    LINE("cmp x9, #4")
+    LINE("b.ne Ldenyboot")
+    /* Public SMCCC owner 6 UID. This identifies a protocol, NOT trust.
+     * An authenticated, immutable monitor must own EL2 before entry. */
+    LINE("movz w0, #0xff01")
+    LINE("movk w0, #0x8600, lsl #16")
+    LINE("mov x1, xzr")
+    LINE("mov x2, xzr")
+    LINE("mov x3, xzr")
+    LINE("hvc #0")
+    COMPARE("w0","0x6853","0x5a4d")
+    COMPARE("w1","0x34bd","0xa646")
+    COMPARE("w2","0x3497","0x744e")
+    COMPARE("w3","0xca0a","0xf98c")
+    LINE("mov x1, #1")
+    LINE("mrs x2, MIDR_EL1")
+    LINE("mrs x3, MPIDR_EL1")
+    PEER("0x5100")
+    LINE("cbnz x0, Ldenyboot")
+    LINE("cmp x1, #1")
+    LINE("b.ne Ldenyboot")
+    /* Exact required feature mask. Independent hardware service must
+     * have installed reset keys and protected the image and memory. */
+    LINE("cmp x2, #127")
+    LINE("b.ne Ldenyboot")
+    LINE("cbz x3, Ldenyboot")
+    LINE("ret")
+    LINE("Ldenyboot: mov x0, #1")
+    LINE("ret")
+
+    /* start.s calls this after switching on translation. x12 carries MIDR
+     * and receives status. The monitor owns per-revision register writes.
+     * Demand independent completion for that exact MIDR and ABI version. */
+    FUNCTION("cpu_tunables")
+    LINE("mrs x1, MIDR_EL1")
+    LINE("cmp x12, x1")
+    LINE("b.ne Ldenycpu")
+    LINE("ubfx x2, x1, #24, #8")
+    LINE("cmp x2, #0x51")
+    LINE("b.ne Ldenycpu")
+    LINE("mrs x2, SCTLR_EL1")
+    LINE("tbz x2, #0, Ldenycpu")
+    LINE("tbz x2, #31, Ldenycpu")
+    LINE("tbz x2, #30, Ldenycpu")
+    LINE("tbz x2, #27, Ldenycpu")
+    LINE("tbz x2, #13, Ldenycpu")
+    LINE("mrs x3, TCR_EL1")
+    LINE("ubfx x8, x3, #32, #3")
+    LINE("cmp x8, #2")
+    LINE("b.ne Ldenycpu")
+    PEER("0x5101")
+    LINE("cbnz x0, Ldenycpu")
+    LINE("cmp x1, x12")
+    LINE("b.ne Ldenycpu")
+    LINE("cmp x2, #1")
+    LINE("b.ne Ldenycpu")
+    LINE("cmp x3, #1")
+    LINE("b.ne Ldenycpu")
+    LINE("mov x12, xzr")
+    LINE("ret")
+    LINE("Ldenycpu: mov x12, #1")
+    LINE("ret")
+
+    /* Context switches have no spare stack. x4..x17 must survive the
+     * dedicated register ABI. x14 is an opaque thread identity which the
+     * monitor must match to a protected scheduling record independently. */
+    FUNCTION("pac_switch")
+    LINE("mov x15, x0")
+    LINE("mov x16, x1")
+    LINE("mov x17, x2")
+    LINE("mov x1, x14")
+    LINE("mov x14, x3")
+    LINE("cbz x1, Ldenyswitch")
+    LINE("mrs x2, TPIDR_EL1")
+    LINE("cmp x1, x2")
+    LINE("b.ne Ldenyswitch")
+    LINE("mov x3, #1")
+    PEER("0x5102")
+    LINE("cbnz x0, Ldenyswitch")
+    LINE("mrs x0, TPIDR_EL1")
+    LINE("cmp x1, x0")
+    LINE("b.ne Ldenyswitch")
+    LINE("cmp x2, #3")
+    LINE("b.ne Ldenyswitch")
+    LINE("cbz x3, Ldenyswitch")
+    LINE("mov x3, x14")
+    LINE("mov x14, xzr")
+    LINE("b Lrestore")
+    LINE("Ldenyswitch: mov x3, x14")
+    LINE("mov x14, #1")
+    LINE("Lrestore: mov x0, x15")
+    LINE("mov x1, x16")
+    LINE("mov x2, x17")
+    LINE("ret")
+
+    /* A separate saved-state handle is required for exact restoration.
+     * A denied operation cannot return a benign-looking result. */
+    FUNCTION("pac_enable_jop")
+    LINE("mov x1, x0")
+    LINE("mrs x2, TPIDR_EL1")
+    LINE("cbz x2, Ldenyenable")
+    LINE("mov x3, #1")
+    PEER("0x5103")
+    LINE("cbnz x0, Ldenyenable")
+    LINE("mrs x0, TPIDR_EL1")
+    LINE("cmp x2, x0")
+    LINE("b.ne Ldenyenable")
+    LINE("cmp x3, #1")
+    LINE("b.ne Ldenyenable")
+    LINE("cbz x1, Ldenyenable")
+    LINE("mov x0, x1")
+    LINE("ret")
+    LINE("Ldenyenable: b Ldenyenable")
+    FUNCTION("pac_disable_jop")
+    LINE("mov x2, x1")
+    LINE("mov x1, x0")
+    LINE("cbz x2, Ldenykey")
+    LINE("mrs x3, TPIDR_EL1")
+    LINE("cbz x3, Ldenykey")
+    PEER("0x5104")
+    LINE("cbnz x0, Ldenykey")
+    LINE("mrs x0, TPIDR_EL1")
+    LINE("cmp x1, x0")
+    LINE("b.ne Ldenykey")
+    LINE("cmp x2, #1")
+    LINE("b.ne Ldenykey")
+    LINE("cbnz x3, Ldenykey")
+    LINE("ret")
+    LINE("Ldenykey: b Ldenykey")
+);

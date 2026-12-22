@@ -72,7 +72,7 @@ required = {
     'machine_routines': {'_sweet_gate_lock','_sweet_client_activate','_sweet_client_fuse'},
     'sweet_client': {'_sweet_platform_exchange','_sweet_seal_same','_sweet_seal_evidence',
                      '_sweet_seal_plan_valid'},
-    'handoff': {'_sweet_gate_root'},
+    'handoff': {'_sweet_gate_root','_sweet_hfsx_preflight'},
     'sweet_gate': {'_sweet_vendor_boot_plan','_sweet_vendor_request',
                    '_sweet_vendor_read_protected','_sweet_seal_evidence','_sweet_seal_same'},
     'start': {'_sweet_vendor_pac_bootstrap','_sweet_vendor_pac_reject',
@@ -103,6 +103,8 @@ for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
     print("SWEET object observed",obj.name)
+    if obj.stem == 'start':
+        subprocess.run(['python3','board/affinity/verify.py',str(obj)],check=True)
     if obj.stem == 'sweet_client':
         print('SWEET release session pin verified in',inspect(obj,client=True),'__DATA,__const')
     if obj.stem in definitions:
@@ -171,6 +173,7 @@ else:
 for obj in page_objects:
     inspect_pages(obj)
 audit(Path('xnu'), Path('xnu/BUILD'), Path(os.environ['SWEET_BOARD_ARCHIVE']))
+subprocess.run(['python3','board/postlink.py'],check=True)
 if set(required) != confirmed:
     raise SystemExit('Required protected interfaces missing from build')
 PY

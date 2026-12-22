@@ -280,6 +280,15 @@ int main(void)
     CHECK(reject_mutation(model+4,1)); /* no terminator */
     CHECK(reject_mutation(model+5,1)); /* nonzero value padding */
     CHECK(reject_mutation(dram,1));
+    /* Self-consistency cannot turn the peripheral aperture into RAM. */
+    for (unsigned i=0; i<8; ++i) {
+        bytes[dram+i]=(unsigned char)(UINT64_C(0x16000000)>>(i*8));
+        bytes[ram+i]=(unsigned char)(UINT64_C(0x16400000)>>(i*8));
+    }
+    CHECK(!sweet_adt_check(bytes,off));
+    CHECK(!sweet_adt_check_bank(bytes,off,0x16000000,0x10000000,0x17408000));
+    fixture(0);
+    puts("SWEET coordinated RAM and peripheral overlap rejected");
     CHECK(reject_mutation(ram,1));
     CHECK(reject_mutation(ram+7,0x80));
     CHECK(reject_mutation(ram+8,1));
