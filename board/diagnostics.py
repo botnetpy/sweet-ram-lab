@@ -49,5 +49,5 @@ for name,n in failed.most_common(90):
 for message,n in link_issues.most_common(20):
     print('Linker diagnostic',n,message)
 print('Distinct unresolved names reported',len(symbols))
-for name in sorted(symbols,key=lambda name:(not name.startswith('_sweet_'),name))[:65]:
+for name in sorted(symbols,key=lambda name:(not name.startswith('_sweet_'),name))[:300]:
     print('Unresolved symbol',name[:128])

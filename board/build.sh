@@ -67,7 +67,9 @@ required = {
     'handoff': {'_sweet_gate_root'},
     'sweet_gate': {'_sweet_vendor_boot_plan','_sweet_vendor_request',
                    '_sweet_vendor_read_protected','_sweet_seal_evidence','_sweet_seal_same'},
-    'start': {'_sweet_vendor_pac_bootstrap','_sweet_vendor_pac_reject'},
+    'start': {'_sweet_vendor_pac_bootstrap','_sweet_vendor_pac_reject',
+              '_sweet_vendor_cpu_tunables','_sweet_vendor_cpu_reject'},
+    'pmap': {'_sweet_vendor_dma_bootstrap'},
     'cswitch': {'_sweet_vendor_pac_switch','_sweet_vendor_pac_reject'},
     'machine_routines_asm': {'_sweet_vendor_pac_enable_jop','_sweet_vendor_pac_disable_jop'},
     'status': {'_pmap_auth_user_ptr','_pmap_sign_user_ptr'},
@@ -76,6 +78,7 @@ required = {
     'vm_shared_region_pager': {'_ml_default_jop_pid'},
 }
 wanted.update(required)
+wanted.update('locore caches_asm pmap_cs pmap_data pmap_ppl_interface pmap_iommu pmap_misc machine_routines_apple iofilter iofilter_asm gxf_exceptions pinst'.split())
 wanted.add('sweet_policy')
 confirmed = set()
 gate_objects = []
@@ -138,7 +141,7 @@ if set(required) != confirmed:
     if not int(os.environ['SWEET_MAKE_EXIT']):
         raise SystemExit('Required protected interfaces missing from build')
 else:
-    print('SWEET verified five previously blocked objects and six protection dependencies')
+    print('SWEET verified five previously blocked objects and seven protection dependencies')
 PY
         find xnu/BUILD -path '*SWEET*' -type f \( -name 'config*.h' -o -name '*.cflags' -o -name '.CFLAGS' \) \
             -exec grep -Eoh 'CONFIG_(PMAP_PPL|KERNEL_INTEGRITY|SECURE_BSD_ROOT|CPU_COUNTERS|SPTM)(=[[:digit:]]+)?' {} + | sort -u || true

@@ -8,6 +8,7 @@ from storage import restrict_storage
 from sweet_arithmetic import apply_arithmetic
 from sweet_cpu import apply_cpu
 from protected_cpu import require_protected_cpu
+from platform_sources import add_platform_sources
 from sweet_selectors import apply_selectors
 from sweet_width import apply_width
 from monitor.attach import attach
@@ -211,9 +212,11 @@ profile = (root/'config/MASTER.arm64.MacOSX').read_text()
 apple_pmu = '#  CPU_COUNTERS_BASE = [ config_cpu_counters config_pervasive_cpi config_pervasive_energy ]'
 if profile.count(apple_pmu) != 1:
     raise SystemExit('unexpected Apple performance counter profile')
-sweet_profile = profile.replace(apple_pmu, '#  CPU_COUNTERS_BASE = [ ]')
+ppl = '#  ARM_EXTRAS_BASE = [ config_pmap_ppl ]'
+local_ppl = '#  ARM_EXTRAS_BASE = [ config_pmap_ppl nos_arm_pmap ]'
+sweet_profile = profile.replace(apple_pmu, '#  CPU_COUNTERS_BASE = [ ]').replace(ppl, local_ppl)
 changes = [(a,b) for a,b in zip(profile.splitlines(),sweet_profile.splitlines()) if a!=b]
-if changes != [(apple_pmu,'#  CPU_COUNTERS_BASE = [ ]')]:
+if changes != [(ppl,local_ppl),(apple_pmu,'#  CPU_COUNTERS_BASE = [ ]')]:
     raise SystemExit('unexpected configuration change')
 with (root/'config/MASTER.arm64.sweet.MacOSX').open('x') as f:
     f.write(sweet_profile)
@@ -271,6 +274,7 @@ print("Cache callback model passed five 64-bit address and pointer checks")
 changed |= restrict_storage(root,insert)
 changed |= apply_cpu(root,insert)
 changed |= require_protected_cpu(root,insert)
+changed |= add_platform_sources(root,insert)
 changed |= apply_arithmetic(root,insert)
 changed |= apply_width(root,insert)
 changed |= apply_selectors(root,insert)
