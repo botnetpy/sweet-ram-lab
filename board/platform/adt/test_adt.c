@@ -1,6 +1,9 @@
 /* Synthetic metadata. All writes go to the fixture byte array. */
 #include "sweet_adt.h"
 #include <stdint.h>
+#include <stdbool.h>
+#include <mach/vm_types.h>
+#include "sweet_early.h"
 
 #define CHECK(expr) do { if (!(expr)) return 1; } while (0)
 #define BANK UINT64_C(0x300000000)
@@ -185,6 +188,29 @@ int main(void)
     CHECK(!sweet_adt_check_bank(bytes,off,(uint32_t)BANK,0x10000000,top));
     CHECK(!sweet_adt_check_bank(bytes,off,BANK,0x10004000,top));
     CHECK(!sweet_adt_check_bank(bytes,off,BANK,0x10000000,top-16384));
+    /* Exercise the exact early check with synthetic, adjacent pages. */
+    static _Alignas(16384) struct {
+        unsigned char tree[16384];
+        boot_args b;
+    } pages;
+    const uint64_t page_va = (uintptr_t)pages.tree;
+    const uint64_t args_va = (uintptr_t)&pages.b;
+    const uint64_t base = (page_va & ~UINT64_C(0x1ffffff)) - (UINT64_C(1) << 25);
+    const uint64_t disk = BANK + (page_va - base) - (UINT64_C(16) << 20);
+    for (size_t i = 0; i < off; ++i) pages.tree[i] = bytes[i];
+    for (unsigned i = 0; i < 8; ++i) pages.tree[ram+i] = (unsigned char)(disk >> (8u*i));
+    pages.b = (boot_args){
+        .Revision=2, .Version=2, .physBase=BANK, .virtBase=base,
+        .memSize=0x10000000, .memSizeActual=0x10000000,
+        .topOfKernelData=BANK+(page_va-base)+32768,
+        .deviceTreeP=pages.tree, .deviceTreeLength=(uint32_t)off
+    };
+    CHECK(sweet_early_tree_ok(&pages.b,args_va));
+    CHECK(!sweet_early_tree_ok(&pages.b,args_va-16384));
+    pages.tree[ram+2] ^= 1;
+    CHECK(!sweet_early_tree_ok(&pages.b,args_va));
+    pages.b.deviceTreeP = NULL;
+    CHECK(!sweet_early_tree_ok(&pages.b,args_va));
     CHECK(!sweet_adt_check(NULL,off));
     CHECK(!sweet_adt_check(bytes,SIZE_MAX));
     CHECK(!sweet_adt_check(bytes,off+4));

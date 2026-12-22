@@ -4,6 +4,8 @@
 
 ## Accepted profile
 
+[The early check](sweet_early.h) compares the tree address, its extent, the physical bank and the original argument address before the platform expert receives the tree. The parser then compares the declared RAM disk with the bank and reservation end. This ordering assumes the loader already guarantees readable mappings and a verified boot argument block. The later handoff checks still need an independent kernel extent and address translation.
+
 * The root, chosen node, memory map, defaults, eight CPU entries under the CPU container, arm-io and GIC account for exactly 15 nodes. The parser reads the fixed property and node sequence once with no recursion. It requires the expected handles, exact field lengths, NUL-padded names, zero value padding, no additional devices and no trailing bytes. The limit is a single 16 KiB tree page.
 * The model is an opaque printable identifier. The RAM bank, RAM disk and room for the final two pages must fit without wraparound. The 16 MiB disk and alignment rules belong to the lab loader. Physical ownership, authenticated contents and the actual kernel boundary require separate verification.
 * The eight CPU identities use affinity values 0 through 7 in MPIDR Aff1. Only CPU0 may be running. The six-plus-two clock profile, single logical cluster, cache identifiers and per-core state describe the candidate tree. They do not establish the hardware's live topology or operating frequencies. The bus and memory clocks must be nonzero and consistent across CPU nodes.

@@ -27,3 +27,27 @@ jobs:
           fetch-depth: 1
       - name: Verify source and build isolated ARM64 components
         run: bash check.sh
+      - name: Check handoff, early bounds, RAM and interrupts
+        run: bash board/check.sh
+  platform:
+    name: SWEET platform tests without KDK
+    if: github.event.repository.visibility == 'public' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - name: Check out lab sources
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check out Apple XNU 12377.121.6
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: apple-oss-distributions/xnu
+          ref: ac9718fb1af618d5ce8678d0dc6e8a58f252216f
+          persist-credentials: false
+          path: xnu
+          fetch-depth: 1
+      - name: Check startup order on pinned XNU
+        run: python3 board/stage.py
+      - name: Check the platform library and early tree validation
+        run: bash board/platform.sh

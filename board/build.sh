@@ -26,7 +26,7 @@ k="${SWEET_KDK:?missing verified Apple build inputs}"
 test -d "$k" && test "$(basename "$k")" = KDK_26.5_25F71.kdk || exit 1
 kdk_args=("KDKROOT=$k")
 if test ! -f "${k:-}/System/Library/KernelSupport/libSWEET.os.RELEASE.a"; then
-    echo 'No SWEET kernel support library on runner'
+    echo 'Apple KDK lacks a SWEET library. Using the separately built partial archive.'
 fi
 
 trial() {

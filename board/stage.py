@@ -77,15 +77,15 @@ io = 'iokit/bsddev/IOKitBSDInit.cpp'
 listing = 'pexpert/conf/files.arm64'
 insert(init, '#include <pexpert/pexpert.h>', '''
 #if defined(ARM64_BOARD_CONFIG_SWEET)
-#include "../../pexpert/arm/sweet/sweet_adt.h"
+#include "../../pexpert/arm/sweet/sweet_early.h"
 #endif''')
-insert(init, 'PE_init_platform(FALSE, args); /* Get platform expert set up */', '''
-#if defined(ARM64_BOARD_CONFIG_SWEET)
-	if (!sweet_adt_check_bank(args->deviceTreeP, args->deviceTreeLength,
-	    args->physBase, args->memSize, args->topOfKernelData)) {
+pe_entry = '\tPE_init_platform(FALSE, args); /* Get platform expert set up */'
+insert(init, pe_entry, '''#if defined(ARM64_BOARD_CONFIG_SWEET)
+	if (!sweet_early_tree_ok(args, sweet_original_args_va)) {
 		panic("SWEET rejected inconsistent hardware tree");
 	}
-#endif''')
+#endif
+''', before=True)
 insert(init, 'boot_args const_boot_args BOOTARGS_SECTION_ATTR;', '''
 #if defined(ARM64_BOARD_CONFIG_SWEET)
 extern uint64_t sweet_original_args_va;
@@ -95,6 +95,12 @@ insert(init, '\tconst_boot_args = *args;', '''#if defined(ARM64_BOARD_CONFIG_SWE
 	sweet_original_args_va = (uintptr_t)args;
 #endif
 ''', before=True)
+startup = (root/init).read_text()
+if not (startup.index('sweet_original_args_va = (uintptr_t)args;') <
+        startup.index('!sweet_early_tree_ok(') <
+        startup.index(pe_entry)):
+    raise SystemExit('SWEET must check the tree before the platform expert reads it')
+print('Checked argument capture, tree bounds and parser order before PE initialization')
 insert(io, '#include <pexpert/pexpert.h>', '''
 #if defined(ARM64_BOARD_CONFIG_SWEET)
 #if !CONFIG_PMAP_PPL && !CONFIG_SPTM
@@ -143,6 +149,7 @@ for sym in ('mdevadd', 'mdevlookup', 'mdevgetrange'):
 decls.append(decls[0].replace('mdevadd(', 'sweet_md0_add('))
 (dest/'md_api.h').write_text('\n'.join(decls)+'\n')
 for src in [Path('binding.h'), Path('ram_guard.h'), board/'handoff.h', board/'storage.h', board/'platform/adt/sweet_adt.h',
+            board/'platform/adt/sweet_early.h',
             board/'boot/sweet_boot.h', board/'irq/sweet_irq.h']:
     shutil.copyfile(src,dest/src.name)
 for src in [Path('binding.c'), board/'handoff.c']:

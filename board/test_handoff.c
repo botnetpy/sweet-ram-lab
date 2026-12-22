@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "handoff.h"
+#include "platform/adt/sweet_early.h"
 #include "md_api.h"
 
 #define P UINT64_C(0x20000000)
@@ -55,6 +56,30 @@ int main(void)
         .deviceTreeP=(void *)(TREE-P+V), .deviceTreeLength=1024, .CommandLine="rd=md0"
     };
     const struct sweet_mapping valid = {V+OFFSET, ARGS-P+V, forward(TREE), forward, reverse};
+    unsigned early = 0;
+#define EARLY(ok, change) do { \
+    boot_args b = good; uint64_t va = valid.original_args_va; change; \
+    if (sweet_early_layout_ok(&b, va) != (ok)) { \
+        fprintf(stderr, "failed early layout check at %d\n", __LINE__); return 1; \
+    } ++early; } while (0)
+    EARLY(1, (void)0);
+    EARLY(1, b.deviceTreeLength=16384);
+    EARLY(0, b.deviceTreeLength=16388);
+    EARLY(0, b.deviceTreeLength=3);
+    EARLY(0, b.deviceTreeLength=1025);
+    EARLY(0, b.deviceTreeP=NULL);
+    EARLY(0, b.deviceTreeP=(void *)va);
+    EARLY(0, va+=16384);
+    EARLY(0, b.topOfKernelData=P-16384);
+    EARLY(0, b.topOfKernelData=TOP-1);
+    EARLY(0, b.topOfKernelData=P+b.memSize+16384);
+    EARLY(0, b.memSizeActual+=16384);
+    EARLY(0, b.virtBase=UINT64_C(0xfffffffffe000000));
+    EARLY(0, b.physBase=UINT64_C(0xfffffffffe000000));
+    EARLY(0, b.memSize=b.memSizeActual=0x1008000);
+    EARLY(0, b.bootFlags=1);
+    printf("%u early layout cases passed before tree access\n", early);
+#undef EARLY
     unsigned count = 0;
 #define CASE(ok, change) do { \
     boot_args b = good; struct sweet_mapping m = valid; \

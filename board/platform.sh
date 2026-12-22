@@ -19,7 +19,7 @@ exercise() {
 exercise trust "$p"/trust/{sweet_tc,test_tc}.c
 exercise entitlements "$p"/entitlements/{sweet_entitlements,test_entitlements}.c
 exercise monitor "$p"/{sweet_monitor,test_monitor}.c
-exercise geometry "$p"/adt/{sweet_adt,test_adt}.c
+exercise geometry -I xnu/pexpert -DARM64_BOARD_CONFIG_SWEET "$p"/adt/{sweet_adt,test_adt}.c
 
 # Compile only production units. Apple KDK contents and test harnesses are
 # deliberately excluded. Check that the compiler selected authenticated calls.
@@ -42,7 +42,8 @@ archive="$out/libSWEET.os.RELEASE.a"
 xcrun libtool -static -o "$archive" "${objs[@]}"
 xcrun lipo "$archive" -verify_arch arm64e
 xcrun ar -t "$archive" | tee "$out/members"
-test "$(grep -c '\.o$' "$out/members")" -eq 7
+for obj in "${objs[@]}"; do basename "$obj"; done | LC_ALL=C sort > "$out/expected"
+grep -v '^__.SYMDEF' "$out/members" | LC_ALL=C sort | diff -u "$out/expected" -
 xcrun nm -gUj "$archive" | grep '^_' | LC_ALL=C sort > "$out/exports"
 LC_ALL=C sort "$p/exports.txt" | diff -u - "$out/exports"
 xcrun nm -uj "$archive" > "$out/imports"
