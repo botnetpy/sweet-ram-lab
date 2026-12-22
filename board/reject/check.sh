@@ -5,8 +5,8 @@ test "$GITHUB_ACTIONS" = true
 test "$RUNNER_OS" = macOS
 test "$(uname -m)" = x86_64
 out=$(mktemp -d "$RUNNER_TEMP/reject-check.XXXXXX")
-xcrun clang -target arm64e-apple-macos26.5 -march=armv8.2-a+pauth \
-    -c board/reject/reject.S -o "$out/reference.o"
+xcrun clang -target arm64e-apple-macos26.5 -mkernel -ffreestanding -O2 \
+    -mgeneral-regs-only -mno-red-zone -c board/reject/reject.c -o "$out/reference.o"
 for obj in "$out/reference.o" "$@"; do
     xcrun lipo "$obj" -verify_arch arm64e
 done

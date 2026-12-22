@@ -20,7 +20,6 @@ exercise trust "$p"/trust/{sweet_tc,test_tc}.c
 exercise entitlements "$p"/entitlements/{sweet_entitlements,test_entitlements}.c
 exercise monitor "$p"/{sweet_monitor,test_monitor}.c
 exercise geometry -I xnu/pexpert -DARM64_BOARD_CONFIG_SWEET "$p"/adt/{sweet_adt,test_adt}.c
-bash board/monitor/check.sh
 bash board/cache/check.sh
 
 # Compile only production units. Apple KDK contents and test harnesses are
@@ -32,7 +31,8 @@ cat > "$out/abi.h" <<'EOF'
 _Static_assert(sizeof(void*) == 8, "requires LP64");
 EOF
 objs=()
-for src in board/boot/sweet_boot.c board/cache/sweet_cache.c board/irq/sweet_irq{,_el1}.c "$p/sweet_monitor.c" \
+for src in board/boot/sweet_boot.c board/cache/sweet_cache.c board/reject/reject.c \
+           board/irq/sweet_irq{,_el1}.c "$p/sweet_monitor.c" \
            "$p/adt/sweet_adt.c" "$p/trust/sweet_tc.c" "$p/entitlements/sweet_entitlements.c"; do
     obj="$out/$(basename "$src" .c).o"
     xcrun clang "${flags[@]}" -O2 -target arm64e-apple-macos26.5 -ffreestanding \
@@ -40,10 +40,7 @@ for src in board/boot/sweet_boot.c board/cache/sweet_cache.c board/irq/sweet_irq
         -ftrivial-auto-var-init=zero -include "$out/abi.h" -c "$src" -o "$obj"
     objs+=("$obj")
 done
-xcrun clang -target arm64e-apple-macos26.5 -march=armv8.2-a+pauth \
-    -c board/reject/reject.S -o "$out/reject.o"
 bash board/reject/check.sh "$out/reject.o"
-objs+=("$out/reject.o")
 archive="$out/libSWEET.os.RELEASE.a"
 xcrun libtool -static -o "$archive" "${objs[@]}"
 xcrun lipo "$archive" -verify_arch arm64e
@@ -58,6 +55,7 @@ if grep '^_' "$out/imports" | grep -Ev '^(___stack_chk_fail|___stack_chk_guard|_
     exit 1
 fi
 echo "Verified ARM64e board archive members and $(wc -l < "$out/exports" | tr -d ' ') exports"
+bash board/monitor/check.sh
 (cd "$out" && shasum -a 256 libSWEET.os.RELEASE.a) | tee -a "$GITHUB_STEP_SUMMARY"
 echo 'Partial board library only. No monitor firmware or Apple security provider is linked.' >> "$GITHUB_STEP_SUMMARY"
 printf 'SWEET_BOARD_ARCHIVE=%s\n' "$archive" >> "$GITHUB_ENV"

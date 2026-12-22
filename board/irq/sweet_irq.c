@@ -213,7 +213,7 @@ int sweet_irq_arm(State *s, uint32_t ticks)
     s->saved_control = (uint32_t)(flags & TIMER_MASK);
     rc = write_bit(s, ENABLE);
     if (!rc) rc = drain(io, frame);
-    uint32_t enabled;
+    uint32_t enabled = 0;
     if (!rc) rc = read_mmio(io, frame + ENABLE, &enabled);
     if (!rc && !(enabled & PPI_BIT)) rc = SWEET_IRQ_PLATFORM;
     if (!rc) rc = write_cpu(io, SWEET_VTVAL, ticks);
