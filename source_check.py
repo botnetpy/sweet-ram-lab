@@ -20,6 +20,17 @@ targets=sorted(set(t for group in re.findall(r"^SUPPORTED_ARM64_MACHINE_CONFIGS\
                    for t in group.split()))
 if not targets or "VMAPPLE" not in targets:
     raise SystemExit("unknown target table")
+# Generate declarations into temporary storage only. Accept only the pinned
+# public memory-device API, and never execute the source being examined.
+api=(X/"iokit/bsddev/IOKitBSDInit.cpp").read_text()
+decl=[]
+for name in ("mdevadd","mdevlookup","mdevgetrange"):
+    found=re.findall(r"^extern (?:dev_t|int) "+name+r"\([\w ,*]+\);$",api,re.M)
+    if len(found)!=1:
+        raise SystemExit("unrecognized XNU interface "+name)
+    decl.append(found[0])
+dest=Path(os.environ["MD_HEADER_DIRECTORY"])
+(dest/"md_api.h").write_text("#include <stdint.h>\n#include <sys/types.h>\n"+"\n".join(decl)+"\n")
 print("Verified Apple XNU 12377.121.6 and",len(inputs),"source files.")
 print("ARM64 targets:", " ".join(targets))
 if "SWEET" in targets:
