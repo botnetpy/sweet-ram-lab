@@ -6,18 +6,35 @@ export LC_ALL=C
 test "$GITHUB_ACTIONS" = true && test "$RUNNER_OS" = macOS || exit 1
 test "$GITHUB_REPOSITORY" = botnetpy/sweet-ram-lab
 test "$KIT_RUNNER" = github-hosted
-work=$(mktemp -d "$RUNNER_TEMP/kit.XXXXXX")
+case "$1" in
+    fetch) work=$(mktemp -d "$RUNNER_TEMP/kit.XXXXXX") ;;
+    inspect)
+        work=${SWEET_KIT_WORK:?missing verified fetch directory}
+        test "$(dirname "$work")" = "$RUNNER_TEMP"
+        [[ "$(basename "$work")" =~ ^kit\.[a-zA-Z0-9]{6}$ ]]
+        test -d "$work" && test ! -L "$work" || exit 1
+        ;;
+    *) exit 1 ;;
+esac
 dmg="$work/kit.dmg"
 vol="$work/vol"
-mkdir "$vol"
 url=https://github.com/dortania/KdkSupportPkg/releases/download/25F71/Kernel_Debug_Kit_26.5_build_25F71.dmg
 sum=90ed319cd1ba6e23d1eefcee89fa1b10743f4cf60b85208ae52aa9f45543c7aa
 df -h "$work"
-curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --max-time 360 --retry 2 --max-filesize 1179313408 --output "$dmg" "$url"
+if test "$1" = fetch; then
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 25 --speed-limit 8192 --speed-time 50 --max-time 300 \
+        --retry 1 --max-filesize 1179313408 --output "$dmg" "$url"
+fi
+test -f "$dmg" && test ! -L "$dmg" || exit 1
 test "$(stat -f %z "$dmg")" = 1179313408
 printf '%s  %s\n' "$sum" "$dmg" | shasum -a 256 -c -
 echo "Verified pinned image SHA-256 $sum"
+if test "$1" = fetch; then
+    printf 'SWEET_KIT_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+    exit 0
+fi
+mkdir "$vol"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$vol" "$dmg" </dev/null
 trap 'hdiutil detach "$vol"' EXIT
 shopt -s nullglob

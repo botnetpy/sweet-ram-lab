@@ -65,9 +65,15 @@ jobs:
         run: python3 board/stage.py
       - name: Sanitize test suites and build the ARM64e SWEET board archive
         run: bash board/platform.sh
-      - name: Verify and inspect temporary Apple KDK 26.5 build 25F71
+      - name: Fetch temporary KDK 25F71 and check size and SHA-256
+        timeout-minutes: 11
         env:
           KIT_RUNNER: ${{ runner.environment }}
-        run: bash board/kdk.sh
+        run: bash board/kdk.sh fetch
+      - name: Verify Apple signer and inspect the temporary KDK 26.5 build 25F71
+        timeout-minutes: 8
+        env:
+          KIT_RUNNER: ${{ runner.environment }}
+        run: bash board/kdk.sh inspect
       - name: Build dependencies and kernel
         run: bash board/build.sh
