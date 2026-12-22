@@ -128,6 +128,7 @@ def main():
         r'^_sweet_?(?:ufs|scsi|nvme|persist(?:ent)?_log|disk_write)', s, re.I)]
     print('SWEET postlink board storage name matches', len(indicators),
           'hardware isolation and monitor availability unverified')
+    require(not indicators, 'unexpected board storage path')
     installed = BUILD / 'dst/System/Library/Kernels' / NAME
     stripped = OBJ / NAME
     for label, path in [('stripped', stripped), ('installed', installed)]:

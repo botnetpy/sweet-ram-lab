@@ -55,6 +55,61 @@ sweet_md0_add(int devid, uint64_t base, unsigned int size, int phys)
 		return (dev_t)-1;
 	}
 #endif''')
+    # The monitor keeps the root immutable. Reject changes before any
+    # data movement, even if a caller skips the ordinary open path.
+    original = (root/mem).read_text()
+    def entry(marker):
+        lines = [s for s in original.splitlines(keepends=True) if marker in s]
+        if len(lines) != 1:
+            raise ValueError('Review md0 driver site '+marker)
+        return lines[0]
+    def guard(read):
+        return ('devid != 0 || !sweet_md_readable(devid, mdev[devid].mdFlags & mdInited,\n'
+                '\t    mdev[devid].mdFlags & mdRO, mdev[devid].mdFlags & mdPhys, '+read+')')
+    def reject_before(marker, read):
+        insert(mem,entry(marker),'#if defined(ARM64_BOARD_CONFIG_SWEET)\n'
+               '\tif ('+guard(read)+') {\n\t\treturn EROFS;\n\t}\n#endif\n',before=True)
+    insert(mem,entry('mdFlags |= mdInited;'),'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+	mdev[devid].mdFlags |= mdRO;
+#endif
+''',before=True)
+    reject_before('if ((flags & FWRITE)', '!(flags & FWRITE)')
+    reject_before('if (uio->uio_offset < 0)', 'uio->uio_rw == UIO_READ')
+    insert(mem,entry('devid = minor(buf_device(bp));'),'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+	if ('''+guard('(buf_flags(bp) & B_READ) != 0')+''' ||
+	    !sweet_md_block_in_range((uint64_t)buf_blkno(bp), mdev[devid].mdSecsize)) {
+		buf_setresid(bp, buf_count(bp));
+		buf_seterror(bp, EROFS);
+		buf_biodone(bp);
+		return;
+	}
+#endif
+''')
+    insert(mem,entry('/* This is a write */'),'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+		panic("SWEET RAM request changed direction during mapping");
+#else
+''')
+    insert(mem,'\t}\n\t/*\n\t * buf_unmap takes care of all the cases\n','#endif\n',before=True)
+    # Return read-only capabilities and never allow an arbitrary sector
+    # size. Only RAM geometry changes are possible through SETBLOCKSIZE.
+    insert(mem,entry('switch (cmd) {'),'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+	if ('''+guard('1')+''') {
+		return ENXIO;
+	}
+	if (cmd == DKIOCISWRITABLE) {
+		*f = 0;
+		return 0;
+	}
+	if (cmd == DKIOCGETMAXBLOCKCOUNTWRITE || cmd == DKIOCGETMAXSEGMENTCOUNTWRITE) {
+		*o = 0;
+		return 0;
+	}
+	if (cmd == DKIOCSETBLOCKSIZE && !sweet_md_block_in_range(0, *f)) {
+		return EINVAL;
+	}
+#endif
+''',before=True)
+    print('SWEET md0 read-only gates cover opens, character and block requests and writable queries')
     for letter, param, kind in [('b','bsw','block'), ('c','csw','char')]:
         fn = f'{letter}devsw_add(int index, const struct {letter}devsw * {param})\n{{'
         insert(stubs, fn, f'''

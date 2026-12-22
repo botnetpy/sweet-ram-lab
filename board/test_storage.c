@@ -26,6 +26,21 @@ int main(void)
     CHECK(sweet_take_slot(&taken,-1,4,4096,0));
     CHECK(!sweet_take_slot(&taken,-1,4,4096,0));
     CHECK(!sweet_take_slot(&taken,-1,8192,4096,0));
+    for (int unit=-1; unit<3; ++unit) {
+        for (unsigned flags=0; flags<16; ++flags)
+            CHECK(sweet_md_readable(unit,flags&1,flags&2,flags&4,flags&8)
+                  == (unit==0 && flags==11));
+    }
+    for (unsigned sector=512; sector<=4096; sector*=8) {
+        uint64_t end=SWEET_LAB_DISK_BYTES/sector;
+        CHECK(sweet_md_block_in_range(0,sector));
+        CHECK(sweet_md_block_in_range(end-1,sector));
+        CHECK(sweet_md_block_in_range(end,sector));
+        CHECK(!sweet_md_block_in_range(end+1,sector));
+        CHECK(!sweet_md_block_in_range(UINT64_MAX,sector));
+    }
+    CHECK(!sweet_md_block_in_range(0,0));
+    CHECK(!sweet_md_block_in_range(0,1024));
     printf("%u storage policy cases passed\n", checks);
     return 0;
 }

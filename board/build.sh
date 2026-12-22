@@ -67,6 +67,7 @@ print('SWEET object counts', {ext:sum(p.suffix==ext and p.stat().st_size>0 for p
 wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init IOKitBSDInit vfs_cache IOSkywalkSupport'.split())
 wanted.update('IOPolledInterface cpuid machine_routines_common sleh pcb kperfbsd kern_descrip systrace kern_sysctl kern_mib thread_call unix_signal frag6 necp trie_utility model_dep callstack OSNumber classq_fq_codel tcp_prague'.split())
 wanted.update('pe_serial status vm_shared_region vm_shared_region_pager sysctl'.split())
+wanted.add('memdev')
 required = {
     'cpu': {'_sweet_gate_entry'},
     'machine_routines': {'_sweet_gate_lock','_sweet_client_activate','_sweet_client_fuse'},
@@ -88,6 +89,7 @@ required = {
 }
 wanted.update(required)
 definitions = {
+    'memdev': {'_sweet_md0_add','_sweet_accept_block','_sweet_accept_char'},
     'machine_routines': {'_ml_enable_monitor', '_ml_device_is_prod_fused'},
     'pmap': {'_pmap_cs_configuration','_pmap_has_iofilter_protected_write'},
     'sweet_client': {'_sweet_client_activate','_sweet_client_fuse','_sweet_vendor_dma_bootstrap',
@@ -105,6 +107,13 @@ for obj in files:
     print("SWEET object observed",obj.name)
     if obj.stem == 'start':
         subprocess.run(['python3','board/affinity/verify.py',str(obj)],check=True)
+    if obj.stem == 'memdev':
+        ir = subprocess.check_output(['xcrun','clang','-target','arm64e-apple-macos26.5',
+            '-x','ir','-S','-emit-llvm',str(obj),'-o','-'],text=True)
+        if 'mdevstrategy: source address' in ir or not all(s in ir for s in
+                ('@mdevstrategy(', '@mdevrw(', '@mdevopen(', '@sweet_md0_add(', '@buf_seterror(')):
+            raise SystemExit('Unexpected memory disk object or physical write path')
+        print('SWEET read-only memory disk dispatch and registration inspected in release IR')
     if obj.stem == 'sweet_client':
         print('SWEET release session pin verified in',inspect(obj,client=True),'__DATA,__const')
     if obj.stem in definitions:
@@ -173,6 +182,8 @@ else:
 for obj in page_objects:
     inspect_pages(obj)
 audit(Path('xnu'), Path('xnu/BUILD'), Path(os.environ['SWEET_BOARD_ARCHIVE']))
+if not any(obj.name=='memdev.o' and obj.stat().st_size for obj in files):
+    raise SystemExit('No release memory disk object')
 subprocess.run(['python3','board/postlink.py'],check=True)
 if set(required) != confirmed:
     raise SystemExit('Required protected interfaces missing from build')

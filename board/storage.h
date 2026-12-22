@@ -4,6 +4,19 @@
 #define SWEET_STORAGE_H
 #include "ram_guard.h"
 
+/* Accept exactly the protected virtual md0 and a read direction. */
+static inline int sweet_md_readable(int unit, int initialized, int readonly,
+                                    int physical, int reading)
+{
+    return unit == 0 && initialized && readonly && !physical && reading;
+}
+
+static inline int sweet_md_block_in_range(uint64_t blk, unsigned sector)
+{
+    /* Permit an EOF read at the exclusive end. Check before multiplying. */
+    return (sector == 512 || sector == 4096) && blk <= SWEET_LAB_DISK_BYTES / sector;
+}
+
 static inline int sweet_block_allowed(int index, const void *ops, const void *memory)
 {
     return index == -1 && memory && ops == memory;
