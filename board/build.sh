@@ -5,12 +5,9 @@ test "$GITHUB_ACTIONS" = true
 test "$(uname -m)" = x86_64
 export DEVELOPER_DIR=/Applications/Xcode_26.1.1.app/Contents/Developer
 xcodebuild -version
-base=$(cd "$(xcrun -sdk macosx -show-sdk-path)" && pwd -P)
 out=$(mktemp -d "$RUNNER_TEMP/xnu.XXXXXX")
-sdk="$out/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-for tool in clang clang++ mig migcom iig unifdef strip libtool lipo otool nm; do
-    xcrun -sdk macosx -find "$tool" || echo "Missing tool $tool"
-done
+sdk="$out/overlay"
+mkdir "$sdk"
 for arch in arm64 arm64e; do
     echo "Compiler profile $arch"
     xcrun clang -arch "$arch" -march=armv8.2-a -dM -E -x c /dev/null | grep -E 'arm64|PAUTH|PAC_|__ARM_FEATURE_BTI' || true
@@ -37,21 +34,21 @@ trial() {
     return "$status"
 }
 
-# Clone the SDK within the disposable VM. Never edit the image's Xcode.
-mkdir -p "$(dirname "$sdk")"
-cp -cR "$base" "$sdk" || ditto "$base" "$sdk"
-test -f "$sdk/SDKSettings.plist" || test -f "$sdk/SDKSettings.json"
+# Use Xcode's registered SDK for tool lookup. Stage extra inputs separately.
 export PLATFORMPATH="$(xcrun -sdk macosx -show-sdk-platform-path)"
 export PLATFORM=MacOSX
 export SDKVERSION="$(xcrun -sdk macosx -show-sdk-version)"
 # Darwin version for the pinned 26.5 release, not the host SDK version.
 export RC_DARWIN_KERNEL_VERSION=25.5.0
 export RC_ProjectNameAndSourceVersion=xnu-12377.121.6
-tool_sdk="$sdk"
-if ! xcrun --sdk "$sdk" --show-sdk-version; then
-    echo 'Use platform SDK for tool discovery and local overlay for staged headers'
-    tool_sdk=macosx
-fi
+export SWEET_OVERLAY="$sdk" SWEET_XNU="$PWD/xnu"
+cat > "$out/aliasing.sh" <<'ALIAS'
+#!/bin/bash
+set -eu
+exec "$SWEET_XNU/bsd/sys/make_symbol_aliasing.sh" "$SWEET_OVERLAY" "$2"
+ALIAS
+chmod +x "$out/aliasing.sh"
+makeflags=(SDKROOT=macosx MAKE_SYMBOL_ALIASING="$out/aliasing.sh")
 cmake=$(command -v cmake || echo "$ANDROID_HOME/cmake/3.31.5/bin/cmake")
 ninja=$(command -v ninja || echo ninja)
 deps=0
@@ -60,12 +57,16 @@ if trial versions make -C versions install CMAKE="$cmake" NINJA="$ninja"; then
 else
     deps=1
 fi
-if trial headers make -C xnu -j3 SDKROOT="$tool_sdk" ARCH_CONFIGS="X86_64 ARM64" installhdrs; then
+if trial headers make -C xnu -j3 "${makeflags[@]}" ARCH_CONFIGS="X86_64 ARM64" installhdrs; then
     ditto xnu/BUILD/dst "$sdk"
 else
     deps=1
 fi
-if trial firehose xcodebuild -project dispatch/libdispatch.xcodeproj install -sdk "$tool_sdk" \
+find "$sdk" -name atomic_private.h
+headers="$sdk/System/Library/Frameworks/Kernel.framework/Versions/A"
+incs="$sdk/usr/local/include $sdk/usr/local/include/kernel $headers/PrivateHeaders $headers/Headers"
+if trial firehose xcodebuild -project dispatch/libdispatch.xcodeproj install -sdk macosx \
+    HEADER_SEARCH_PATHS="\$(inherited) $incs" \
     ARCHS='x86_64 arm64e' VALID_ARCHS='x86_64 arm64e' -target libfirehose_kernel \
     PRODUCT_NAME=firehose_kernel DSTROOT="$out/dispatch"; then
     ditto "$out/dispatch/usr/local" "$sdk/usr/local"
@@ -73,7 +74,9 @@ else
     deps=1
 fi
 echo 'make TARGET_CONFIGS="RELEASE ARM64 SWEET" install_kernels'
-trial kernel make -C xnu -j3 SDKROOT="$tool_sdk" ${kdk_args[@]+"${kdk_args[@]}"} \
+trial kernel make -C xnu -j3 "${makeflags[@]}" ${kdk_args[@]+"${kdk_args[@]}"} \
+    'INCFLAGS_EXTERN=-I$(SRCROOT)/EXTERNAL_HEADERS -I$(SWEET_OVERLAY)/usr/local/include/kernel -I$(SWEET_OVERLAY)/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders' \
+    'LDFLAGS_KERNEL_SDK=-L$(SWEET_OVERLAY)/usr/local/lib/kernel -L$(SDKROOT)/usr/local/lib/kernel -L$(SDKROOT)/usr/local/lib/kernel/platform -L$(KDKROOT)/usr/local/lib/kernel/platform' \
     TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
 test "$deps" -eq 0
 find xnu/BUILD/dst -type f -name 'kernel*' -print | tee "$out/list"

@@ -4,6 +4,7 @@ import os
 import subprocess
 import re
 import shutil
+from storage import restrict_storage
 
 root = Path('xnu')
 board = Path('board')
@@ -103,8 +104,9 @@ decls = []
 for sym in ('mdevadd', 'mdevlookup', 'mdevgetrange'):
     decl, = re.findall(r'^extern (?:dev_t|int) '+sym+r'\([\w ,*]+\);$',api,re.M)
     decls.append(decl)
+decls.append(decls[0].replace('mdevadd(', 'sweet_md0_add('))
 (dest/'md_api.h').write_text('\n'.join(decls)+'\n')
-for src in [Path('binding.h'), Path('ram_guard.h'), board/'handoff.h',
+for src in [Path('binding.h'), Path('ram_guard.h'), board/'handoff.h', board/'storage.h',
             board/'boot/sweet_boot.h', board/'irq/sweet_irq.h']:
     shutil.copyfile(src,dest/src.name)
 for src in [Path('binding.c'), board/'handoff.c', board/'boot/sweet_boot.c',
@@ -115,6 +117,7 @@ for src in [Path('binding.c'), board/'handoff.c', board/'boot/sweet_boot.c',
         f.write('\n'+target.relative_to(root).as_posix()+' standard\n')
 
 changed = {defs,config,bsd,init,io,listing}
+changed |= restrict_storage(root,insert)
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')
 for line in git('diff','--numstat').splitlines():

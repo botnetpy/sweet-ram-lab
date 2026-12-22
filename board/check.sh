@@ -10,6 +10,11 @@ echo 'RAM reservation tests passed' | tee -a "$GITHUB_STEP_SUMMARY"
 xcrun clang "${flags[@]}" board/irq/{test_irq,sweet_irq}.c -o "$out/irq"
 "$out/irq"
 echo 'Single-CPU GICv3 timer model passed' | tee -a "$GITHUB_STEP_SUMMARY"
+xcrun clang "${flags[@]}" board/test_storage.c -o "$out/storage"
+"$out/storage" | tee -a "$GITHUB_STEP_SUMMARY"
+sed -n 's/ mdevadd(/ sweet_md0_add(/p' "$out/md_api.h" > "$out/private.h"
+cat "$out/private.h" >> "$out/md_api.h"
+flags+=(-DARM64_BOARD_CONFIG_SWEET)
 xcrun clang "${flags[@]}" board/test_handoff.c board/handoff.c board/boot/sweet_boot.c binding.c -o "$out/adapter"
 "$out/adapter" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -25,7 +30,8 @@ for arch in arm64 arm64e; do
     xcrun lipo "$archive" -verify_arch "$arch"
     xcrun nm -uj "${objs[@]}" | grep '^_' | LC_ALL=C sort -u > "$out/imports"
     cat "$out/imports"
-    if grep -Ev '^(_mdevadd|_mdevlookup|_mdevgetrange|_sweet_boot_validate|_lab_check_registration|___stack_chk_fail|___stack_chk_guard|_memcpy|_memset)$' "$out/imports"; then
+    grep -Fx '_sweet_md0_add' "$out/imports"
+    if grep -Ev '^(_sweet_md0_add|_mdevlookup|_mdevgetrange|_sweet_boot_validate|_lab_check_registration|___stack_chk_fail|___stack_chk_guard|_memcpy|_memset)$' "$out/imports"; then
         echo "Unexpected board dependency" >&2
         exit 1
     fi

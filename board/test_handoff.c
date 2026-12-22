@@ -31,7 +31,7 @@ static uint64_t reverse(uint64_t v)
 }
 
 dev_t mdevlookup(int unit) { return unit == 0 && adds ? 20 : -1; }
-dev_t mdevadd(int unit, uint64_t addr, unsigned int n, int phys)
+dev_t sweet_md0_add(int unit, uint64_t addr, unsigned int n, int phys)
 {
     ++adds;
     return unit == -1 && addr == (forward(DISK) >> 12) && n == 4096 && !phys ? 20 : -1;

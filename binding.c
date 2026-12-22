@@ -21,7 +21,11 @@ enum lab_result lab_check_registration(const struct lab_input *in, dev_t *verifi
 
     if (mdevlookup(0)!=(dev_t)-1) return LAB_OCCUPIED;
     /* Match the 4 KiB units and virtual-address mode of the XNU memdev API. */
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+    dev_t created=sweet_md0_add(-1,in->translated_start>>12,(unsigned)(in->length>>12),0);
+#else
     dev_t created=mdevadd(-1,in->translated_start>>12,(unsigned)(in->length>>12),0);
+#endif
     if (created<0) return LAB_ADD_FAILED;
     dev_t unit=mdevlookup(0);
     if (created!=unit) return LAB_RANGE_FAILED;
