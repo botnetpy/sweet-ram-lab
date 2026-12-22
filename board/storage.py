@@ -64,12 +64,32 @@ sweet_md0_add(int devid, uint64_t base, unsigned int size, int phys)
 		return -1;
 	}}
 #endif''')
-    for name in ['IOStartPolledIO', 'IOPolledFileOpen']:
-        signature, = re.findall(r'^'+name+r'\([^;{}]+\)\n\{', (root/polled).read_text(), re.M)
-        clear = '\n\tif (fileVars) { *fileVars = NULL; }' if name == 'IOPolledFileOpen' else ''
-        insert(polled, signature, f'''
-#if defined(ARM64_BOARD_CONFIG_SWEET){clear}
-	return kIOReturnUnsupported;
-#endif''')
-    print('All 24 ARM64 block slots start empty. SWEET registration and polled I/O restrictions staged.')
+    # Do not compile the polled disk implementation at all on SWEET. Preserve
+    # the real signatures and the OSObject metadata above the implementation.
+    text = (root/polled).read_text()
+    start = 'IOPolledFilePollers *\nIOPolledFilePollers::copyPollers('
+    bodies = re.findall(r'^(IOReturn|IOMemoryDescriptor \*|IOPolledFilePollers \*)\n'
+                        r'(IOPolledFile(?:Pollers::)?\w+)\(([^;{}]+)\)\n\{',text,re.M)
+    expected = {'Pollers::copyPollers','PollersOpen','PollersClose','PollersSetEncryptionKey',
+                'GetIOBuffer','Open','Close','PollersSetup','Seek','Write','Flush','Read'}
+    if len(bodies) != len(expected) or {name for _,name,_ in bodies} != {'IOPolledFile'+s for s in expected}:
+        raise ValueError('polled entry points changed')
+    # Preserve the base class virtual method as well as its vtable entry.
+    virtual, = re.findall(r'^IOReturn\nIOPolledInterface::setEncryptionKey\([^;{}]+\)\n\{\n'
+                          r'\s*return kIOReturnUnsupported;\n\}', text,re.M)
+    denial = ['#if defined(ARM64_BOARD_CONFIG_SWEET)', virtual, '']
+    for result,name,params in bodies:
+        denial.extend([result, name+'('+params+')', '{'])
+        args = [re.search(r'(\w+)$',v.strip())[1] for v in params.split(',')]
+        for param in args:
+            if name == 'IOPolledFileOpen' and param in ('fileVars','imagePath'):
+                denial.append(f'\tif ({param}) {{ *{param} = NULL; }}')
+            else:
+                denial.append(f'\t(void){param};')
+        denial.extend(['\treturn '+('NULL' if '*' in result else 'kIOReturnUnsupported')+';', '}', ''])
+    denial.append('#else')
+    insert(polled,start,'\n'.join(denial)+'\n',before=True)
+    with (root/polled).open('a') as out:
+        out.write('\n#endif /* ARM64_BOARD_CONFIG_SWEET */\n')
+    print('24 empty static block slots. 12 polled entry points deny I/O on SWEET.')
     return {mem, stubs, polled}

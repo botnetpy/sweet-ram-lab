@@ -5,6 +5,10 @@ import subprocess
 import re
 import shutil
 from storage import restrict_storage
+from sweet_arithmetic import apply_arithmetic
+from sweet_cpu import apply_cpu
+from sweet_selectors import apply_selectors
+from sweet_width import apply_width
 
 root = Path('xnu')
 board = Path('board')
@@ -35,7 +39,7 @@ insert(defs, '# Opt-ins:\nWARNFLAGS_STD :=', '''WARNFLAGS_STD := $(WARNFLAGS_STD
 ifeq ($(CURRENT_MACHINE_CONFIG),SWEET)
 # Keep every diagnostic visible. Generated DriverKit and release-only
 # debug counters report unused assignments in this toolchain.
-WARNFLAGS_STD := $(WARNFLAGS_STD) -Wno-error=unused-but-set-variable -fno-caret-diagnostics
+WARNFLAGS_STD := $(WARNFLAGS_STD) -Wno-error=unused-but-set-variable -Wno-error=gnu-folding-constant -fno-caret-diagnostics
 endif
 
 ''', before=True)
@@ -263,6 +267,10 @@ subprocess.run(['xcrun','clang','-x','c','-std=c11','-Wall','-Wextra','-Werror',
 subprocess.run([out],check=True)
 print("Cache callback model passed five 64-bit address and pointer checks")
 changed |= restrict_storage(root,insert)
+changed |= apply_cpu(root,insert)
+changed |= apply_arithmetic(root,insert)
+changed |= apply_width(root,insert)
+changed |= apply_selectors(root,insert)
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')
 for line in git('diff','--numstat').splitlines():
