@@ -73,6 +73,11 @@ for obj in files:
         if obj.stem == 'sweet_gate' and not all(s in observed for s in
                 ('_sweet_vendor_boot_plan', '_sweet_vendor_read_protected', '_sweet_seal_evidence')):
             raise SystemExit('Missing authenticated hardware dependency')
+        if obj.stem == 'sweet_gate':
+            symbols = subprocess.check_output(['xcrun','nm','-m',str(obj)],text=True).splitlines()
+            if not any('(__DATA,__const)' in s and '_sweet_pinned_plan' in s for s in symbols):
+                raise SystemExit('Missing late-constant kernel boot plan')
+            print('SWEET kernel pin verified in __DATA,__const')
     if obj.stem=='arm_init':
         imports = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
         inputs = {'_sweet_adt_check_seeded_bank':'PE device tree',

@@ -16,4 +16,8 @@ The [readback verifier](policy.c) checks ranges and exact agreement on the boot 
 
 ## Testing
 
+The first accepted reset response pins the entire plan for this boot. Lockdown and root verification must match it, even if a different map has an internally consistent proof. The [late-constant section](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/libkern/libkern/section_keywords.h#L41-L51) holds the pinned copy. The atomic phase counter remains separate. Any error, invalid order, re-entry or replay closes the session. The actual vendor service must independently authenticate each response and enforce freshness. Symbol checks confirm the object section only. Hardware write protection remains unverified.
+
+Each kernel test starts a new host process. This includes fourteen cases in which the plan and proof switch together at lockdown or at root verification. There is no in-process reset API.
+
 [The runner](check.sh) runs sanitizer tests on synthetic evidence, deliberately checks that a link without both vendor symbols fails, builds three freestanding ARM64 ELF objects and an ARM64e verifier, and inspects the symbols. Synthetic providers are confined to host test files. There is no firmware image, device operation or working reset vector. No component establishes Apple pointer authentication or platform compatibility.

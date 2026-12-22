@@ -11,7 +11,23 @@ common=("$d/policy.c" board/platform/sweet_monitor.c)
 for pair in service:test_seal gate:test_gate; do
     xcrun clang "${flags[@]}" "${tests[@]}" "${common[@]}" \
         "$d/${pair%:*}.c" "$d/${pair#*:}.c" -o "$out/host"
-    "$out/host"
+    if test "$pair" = service:test_seal; then
+        "$out/host"
+    else
+        # Start each synthetic boot in a separate process. No reset hook.
+        "$out/host" 3 0
+        cases=1
+        for at in 1 2 3; do
+            for issue in {1..23}; do
+                if (( at == 1 && issue >= 10 && issue <= 16 )); then continue; fi
+                if (( at == 1 && issue > 21 || at == 2 && issue > 19 )); then continue; fi
+                "$out/host" "$at" "$issue"
+                cases=$((cases+1))
+            done
+        done
+        test "$cases" -eq 57
+        echo "$cases isolated kernel session cases passed, including 14 paired plan changes"
+    fi
 done
 
 # An authenticated vendor backend is a mandatory link-time dependency.
@@ -39,11 +55,16 @@ for source in "${common[@]}" "$d/service.c"; do
 done
 python3 "$d/elf.py" "$out"
 # Build the kernel-side checker separately against ARM64e.
-xcrun clang "${flags[@]}" -target arm64e-apple-macos26.5 -O2 -ffreestanding \
+mkdir -p "$out/headers/libkern"
+ln -s "$PWD/xnu/libkern/libkern/section_keywords.h" "$out/headers/libkern/section_keywords.h"
+xcrun clang "${flags[@]}" -I "$out/headers" -target arm64e-apple-macos26.5 -O2 -ffreestanding \
     -fno-builtin -mkernel -mgeneral-regs-only -fstack-protector-strong \
     -ftrivial-auto-var-init=zero -c "$d/gate.c" -o "$out/gate.macho"
 xcrun lipo "$out/gate.macho" -verify_arch arm64e
 xcrun nm -uj "$out/gate.macho" > "$out/imports"
+xcrun nm -m "$out/gate.macho" > "$out/defined"
+grep -F '(__DATA,__const)' "$out/defined" | grep -F '_sweet_pinned_plan'
+echo 'ARM64e pinned plan is in the XNU late-constant section.'
 for symbol in _sweet_vendor_boot_plan _sweet_vendor_read_protected _sweet_seal_evidence; do
     grep -Fxq "$symbol" "$out/imports"
 done

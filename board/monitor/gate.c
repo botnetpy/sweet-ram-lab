@@ -7,18 +7,46 @@
 extern int sweet_vendor_boot_plan(struct sweet_seal_plan *);
 extern int sweet_vendor_read_protected(uint64_t, struct sweet_seal_proof *);
 
+/* Capture the verified plan once before XNU seals late-constant data.
+ * Independent vendor replay state remains mandatory. The local phase is
+ * a sequencing check only and stays writable when the plan is frozen. */
+#if defined(__arm64__) || defined(ARM64_BOARD_CONFIG_SWEET)
+#include <libkern/section_keywords.h>
+#if defined(__BUILDING_XNU_LIBRARY__) || defined(SWEET_HOST_TEST)
+#error SWEET target requires the kernel late-constant data section
+#endif
+static SECURITY_READ_ONLY_LATE(struct sweet_seal_plan) sweet_pinned_plan;
+#else
+static struct sweet_seal_plan sweet_pinned_plan;
+#endif
+enum { INITIAL = 0, ENTRY_CHECKED, LOCK_CHECKED, ROOT_CHECKED, IN_FLIGHT, REFUSED };
+static unsigned sweet_progress;
+
 static int verify(uint64_t serial, uint64_t entry, uint64_t base,
                   uint64_t bytes, uint64_t start, uint64_t end)
 {
     struct sweet_seal_plan plan = {0};
     struct sweet_seal_proof proof = {0};
-    if (sweet_vendor_boot_plan(&plan) || !sweet_seal_plan_valid(&plan)) return 0;
-    if (serial == 1 && entry != plan.map.vectors.start) return 0;
+    unsigned expected = serial == 1 ? INITIAL :
+        (serial == 2 ? ENTRY_CHECKED : LOCK_CHECKED);
+    if (!__atomic_compare_exchange_n(&sweet_progress,&expected,IN_FLIGHT,0,
+                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) goto fail;
+    if (sweet_vendor_boot_plan(&plan) || !sweet_seal_plan_valid(&plan)) goto fail;
+    if (serial == 1) {
+        if (entry != plan.map.vectors.start) goto fail;
+    } else if (!sweet_seal_same(&sweet_pinned_plan,&plan)) goto fail;
     if (serial == 3 && (base != plan.map.bank.start ||
         bytes != plan.map.bank.end - plan.map.bank.start ||
-        start != plan.map.root.start || end != plan.map.root.end)) return 0;
-    if (sweet_vendor_read_protected(serial,&proof)) return 0;
-    return sweet_seal_evidence(&plan,serial,&proof);
+        start != plan.map.root.start || end != plan.map.root.end)) goto fail;
+    if (sweet_vendor_read_protected(serial,&proof) ||
+        !sweet_seal_evidence(&plan,serial,&proof)) goto fail;
+    if (serial == 1) sweet_pinned_plan = plan;
+    expected = IN_FLIGHT;
+    if (__atomic_compare_exchange_n(&sweet_progress,&expected,(unsigned)serial,0,
+                                    __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 1;
+fail:
+    __atomic_store_n(&sweet_progress,REFUSED,__ATOMIC_RELEASE);
+    return 0;
 }
 
 int sweet_gate_entry(uint64_t entry)
