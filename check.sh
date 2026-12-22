@@ -18,22 +18,12 @@ xcrun clang "${args[@]}" "${arm[@]}" -I xnu/pexpert -c layout.c -o "$out/layout.
 xcrun clang "${args[@]}" "${arm[@]}" -DSWEET_LAB_SDK -c ram_only_backend.c -o "$out/backend.o"
 xcrun ld -r -arch arm64 -platform_version macos 26.1 26.1 -o "$out/checks.o" "$out/layout.o" "$out/backend.o"
 file "$out/checks.o"
-xcrun lipo -verify_arch arm64 "$out/checks.o"
+xcrun lipo "$out/checks.o" -verify_arch arm64
 xcrun nm -gUj "$out/backend.o" | LC_ALL=C sort > "$out/names"
 diff -u exported.txt "$out/names"
 xcrun nm -uj "$out/backend.o" > "$out/imports"
 test ! -s "$out/imports"
-xcrun otool -tv "$out/backend.o" > "$out/backend.txt"
-python3 - "$out/backend.txt" <<'PY'
-from pathlib import Path
-import re, sys
-text=Path(sys.argv[1]).read_text()
-ops=re.findall(r"^\s*[0-9a-fA-F]{16}\s+([a-zA-Z][a-zA-Z0-9.]*)",text,re.M)
-if ops.count("ret")!=8 or set(ops)-{"mov","ret","nop","movz","orr"}:
-    print(text)
-    raise SystemExit("Unexpected storage component instructions")
-print("Eight constant-return or no-op functions checked.")
-PY
+python3 object_check.py "$out/backend.o"
 {
   echo '### Component verification'
   echo
@@ -45,4 +35,4 @@ PY
   echo '~~~'
   (cd "$out" && shasum -a 256 layout.o backend.o checks.o)
   echo '~~~'
-} >> "$GITHUB_STEP_SUMMARY"
+} | tee -a "$GITHUB_STEP_SUMMARY"
