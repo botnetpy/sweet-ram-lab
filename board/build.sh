@@ -5,9 +5,9 @@ test "$GITHUB_ACTIONS" = true
 test "$(uname -m)" = x86_64
 export DEVELOPER_DIR=/Applications/Xcode_26.1.1.app/Contents/Developer
 xcodebuild -version
-base=$(xcrun -sdk macosx -show-sdk-path)
+base=$(cd "$(xcrun -sdk macosx -show-sdk-path)" && pwd -P)
 out=$(mktemp -d "$RUNNER_TEMP/xnu.XXXXXX")
-sdk="$out/MacOSX.sdk"
+sdk="$out/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 for tool in clang clang++ mig migcom iig unifdef strip libtool lipo otool nm; do
     xcrun -sdk macosx -find "$tool" || echo "Missing tool $tool"
 done
@@ -38,8 +38,20 @@ trial() {
 }
 
 # Clone the SDK within the disposable VM. Never edit the image's Xcode.
-ditto "$base" "$sdk"
+mkdir -p "$(dirname "$sdk")"
+cp -cR "$base" "$sdk" || ditto "$base" "$sdk"
+test -f "$sdk/SDKSettings.plist" || test -f "$sdk/SDKSettings.json"
 export PLATFORMPATH="$(xcrun -sdk macosx -show-sdk-platform-path)"
+export PLATFORM=MacOSX
+export SDKVERSION="$(xcrun -sdk macosx -show-sdk-version)"
+# Darwin version for the pinned 26.5 release, not the host SDK version.
+export RC_DARWIN_KERNEL_VERSION=25.5.0
+export RC_ProjectNameAndSourceVersion=xnu-12377.121.6
+tool_sdk="$sdk"
+if ! xcrun --sdk "$sdk" --show-sdk-version; then
+    echo 'Use platform SDK for tool discovery and local overlay for staged headers'
+    tool_sdk=macosx
+fi
 cmake=$(command -v cmake || echo "$ANDROID_HOME/cmake/3.31.5/bin/cmake")
 ninja=$(command -v ninja || echo ninja)
 deps=0
@@ -48,12 +60,12 @@ if trial versions make -C versions install CMAKE="$cmake" NINJA="$ninja"; then
 else
     deps=1
 fi
-if trial headers make -C xnu -j3 SDKROOT="$sdk" ARCH_CONFIGS="X86_64 ARM64" installhdrs; then
+if trial headers make -C xnu -j3 SDKROOT="$tool_sdk" ARCH_CONFIGS="X86_64 ARM64" installhdrs; then
     ditto xnu/BUILD/dst "$sdk"
 else
     deps=1
 fi
-if trial firehose xcodebuild -project dispatch/libdispatch.xcodeproj install -sdk "$sdk" \
+if trial firehose xcodebuild -project dispatch/libdispatch.xcodeproj install -sdk "$tool_sdk" \
     ARCHS='x86_64 arm64e' VALID_ARCHS='x86_64 arm64e' -target libfirehose_kernel \
     PRODUCT_NAME=firehose_kernel DSTROOT="$out/dispatch"; then
     ditto "$out/dispatch/usr/local" "$sdk/usr/local"
@@ -61,7 +73,7 @@ else
     deps=1
 fi
 echo 'make TARGET_CONFIGS="RELEASE ARM64 SWEET" install_kernels'
-trial kernel make -C xnu -j3 SDKROOT="$sdk" ${kdk_args[@]+"${kdk_args[@]}"} \
+trial kernel make -C xnu -j3 SDKROOT="$tool_sdk" ${kdk_args[@]+"${kdk_args[@]}"} \
     TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
 test "$deps" -eq 0
 find xnu/BUILD/dst -type f -name 'kernel*' -print | tee "$out/list"

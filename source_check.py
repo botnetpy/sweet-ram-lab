@@ -35,9 +35,9 @@ print("Verified Apple XNU 12377.121.6 and",len(inputs),"source files.")
 print("ARM64 targets:", " ".join(targets))
 if "SWEET" in targets:
     raise SystemExit("unexpected target requires new review")
-print("::warning::No SWEET target in this Apple release. No complete kernel will be generated.")
+print("Upstream contains no SWEET board. The separate kernel job stages the experimental target.")
 with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as report:
     report.write("### Kernel build status\n\n")
-    report.write("**Blocked at board selection.** XNU 12377.121.6 does not list SWEET. ")
+    report.write("The original Apple machine list does not contain SWEET. ")
     report.write("No kernel link, runtime isolation or phone recovery has been verified.\n\n")
     report.write("Supported ARM64 entries in the checked source include "+", ".join(targets)+".\n\n")

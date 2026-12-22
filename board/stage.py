@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import subprocess
 import re
+import shutil
 
 root = Path('xnu')
 board = Path('board')
@@ -51,7 +52,69 @@ insert(bsd, 'if (0 == (err = vfs_mountroot())) {\n\t\t\tbreak;\n\t\t}', '''
 		panic("SWEET RAM mount failed (%d)", err);
 #endif''')
 
-changed = {defs,config,bsd}
+init = 'osfmk/arm/arm_init.c'
+io = 'iokit/bsddev/IOKitBSDInit.cpp'
+listing = 'pexpert/conf/files.arm64'
+insert(init, 'boot_args const_boot_args BOOTARGS_SECTION_ATTR;', '''
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+extern uint64_t sweet_original_args_va;
+uint64_t sweet_original_args_va BOOTARGS_SECTION_ATTR;
+#endif''')
+insert(init, '\tconst_boot_args = *args;', '''#if defined(ARM64_BOARD_CONFIG_SWEET)
+	sweet_original_args_va = (uintptr_t)args;
+#endif
+''', before=True)
+insert(io, '#include <pexpert/pexpert.h>', '''
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+#include <arm/machine_routines.h>
+#include "../../pexpert/arm/sweet/handoff.h"
+extern uint64_t sweet_original_args_va;
+extern vm_offset_t end_kern;
+static uint64_t sweet_to_virtual(uint64_t p) { return ml_static_ptovirt(p); }
+static uint64_t sweet_to_physical(uint64_t v) { return ml_static_vtop(v); }
+#endif''')
+insert(io, '\tif ((regEntry = IORegistryEntry::fromPath( "/chosen", gIODTPlane ))) {',
+       (board/'root.inc').read_text() + '\n', before=True)
+lookup, = re.findall(r'^\s*\*root = mdevlookup\(xchar\);[^\n]*', (root/io).read_text(), re.M)
+insert(io, lookup, '''
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+			if (xchar != 0 || *root != sweet_root) {
+				panic("SWEET changed RAM device");
+			}
+#endif
+''')
+insert(io, '\tif ((!matching) && rdBootVar[0]) {', '''#if defined(ARM64_BOARD_CONFIG_SWEET)
+	panic("SWEET rejected fallback device search");
+#endif
+''', before=True)
+insert(io, '\tif (result == kIOReturnNotPrivileged) {\n\t\tmdevremoveall();\n\t}', '''
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+	if (result != kIOReturnSuccess) {
+		panic("SWEET requires affirmative platform root validation");
+	}
+#endif''')
+
+# Keep the three upstream API declarations pinned to this release. Compile
+# original C modules under the same kernel flags as pexpert, never as tests.
+dest = root/'pexpert/arm/sweet'
+dest.mkdir()
+api = (root/io).read_text()
+decls = []
+for sym in ('mdevadd', 'mdevlookup', 'mdevgetrange'):
+    decl, = re.findall(r'^extern (?:dev_t|int) '+sym+r'\([\w ,*]+\);$',api,re.M)
+    decls.append(decl)
+(dest/'md_api.h').write_text('\n'.join(decls)+'\n')
+for src in [Path('binding.h'), Path('ram_guard.h'), board/'handoff.h',
+            board/'boot/sweet_boot.h', board/'irq/sweet_irq.h']:
+    shutil.copyfile(src,dest/src.name)
+for src in [Path('binding.c'), board/'handoff.c', board/'boot/sweet_boot.c',
+            board/'irq/sweet_irq.c', board/'irq/sweet_irq_el1.c']:
+    target = dest/('sweet_binding.c' if src.name == 'binding.c' else src.name)
+    target.write_text('#if defined(ARM64_BOARD_CONFIG_SWEET)\n'+src.read_text()+'\n#endif\n')
+    with (root/listing).open('a') as f:
+        f.write('\n'+target.relative_to(root).as_posix()+' standard\n')
+
+changed = {defs,config,bsd,init,io,listing}
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')
 for line in git('diff','--numstat').splitlines():
@@ -60,7 +123,7 @@ for line in git('diff','--numstat').splitlines():
         raise SystemExit(f'unexpected removal in {name}')
 if not git('grep','-F','IOSecureBSDRoot(', '--', bsd):
     raise SystemExit('secure BSD root validation missing')
-git('diff','--exit-code','--','config','osfmk','security')
+git('diff','--exit-code','--','config','osfmk/arm64','security')
 git('diff','--check')
 print(git('diff','--stat'))
 print('SWEET target staged. Upstream kernel security options and CPU implementation unchanged.')
