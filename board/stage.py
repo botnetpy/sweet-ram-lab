@@ -29,6 +29,9 @@ config = 'pexpert/pexpert/arm64/board_config.h'
 bsd = 'bsd/kern/bsd_init.c'
 machines, = re.findall(r'^SUPPORTED_ARM64_MACHINE_CONFIGS = T.* VMAPPLE$', (root/defs).read_text(), re.M)
 insert(defs, machines, ' SWEET')
+# Apple defines many reserved identifiers in its own system headers.
+# Keep the diagnostics visible without failing on just this naming convention.
+insert(defs, '# Opt-ins:\nWARNFLAGS_STD :=', 'WARNFLAGS_STD := $(WARNFLAGS_STD) -Wno-error=reserved-identifier\n\n', before=True)
 vm_flags, = re.findall(r'^MACHINE_FLAGS_ARM64_VMAPPLE = .+$', (root/defs).read_text(), re.M)
 insert(defs, vm_flags, '\nMACHINE_FLAGS_ARM64_SWEET = -DARM64_BOARD_CONFIG_SWEET -march=armv8.2-a')
 insert(config, '#ifndef HAS_UNCORE_CTRS', '''#ifdef ARM64_BOARD_CONFIG_SWEET

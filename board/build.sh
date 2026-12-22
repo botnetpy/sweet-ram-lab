@@ -28,10 +28,12 @@ trial() {
     "$@" > "$out/$name.log" 2>&1 || status=$?
     echo "$name exit $status" | tee -a "$GITHUB_STEP_SUMMARY"
     if ((status)); then
-        grep -Ei 'fatal|error:|failed|cannot|unsupported|not found|No such| \*\*\*|denied|missing|unknown (argument|option)' "$out/$name.log" | awk '!seen[$0]++' | head -40 | cut -c1-360 || true
+        grep -Ei 'fatal|error:|failed|cannot|unsupported|not found|No such| \*\*\*|denied|missing|unknown (argument|option)' "$out/$name.log" | awk '!seen[$0]++ && ++k<=40' | cut -c1-360 || true
+        grep -E 'fatal error:|error: .*required|error: .*support|error: SWEET' "$out/$name.log" | awk '!seen[$0]++ && ++k<=25' | cut -c1-360 || true
         tail -10 "$out/$name.log" | cut -c1-360
     fi
     if test "$name" = kernel; then
+        grep -m 1 'warning: .*reserved.*identifier' "$out/$name.log" | cut -c1-360 || true
         echo 'Compilation progress'
         grep -E '(^|[[:space:]])(CC|CXX|C\+\+|AS|LD|MIG|IIG|COMPILE) ' "$out/$name.log" | tail -12 | cut -c1-180 || true
         find xnu/BUILD -type f -name '*.o' | wc -l
