@@ -36,6 +36,20 @@ def inspect(path):
     raise ValueError('Unexpected release object format')
 
 
+def inspect_pages(path):
+    ir = subprocess.check_output(['xcrun','clang','-target','arm64e-apple-macos26.5',
+        '-x','ir','-S','-emit-llvm',str(path),'-o','-'],text=True)
+    functions = dict(re.findall(r'^define [^\n]*?@([a-zA-Z0-9_.$]+)\([^\n]*\{\n(.*?)^\}',ir,re.M|re.S))
+    for name in ('pmap_cs_lockdown_pages','pmap_cs_unlockdown_pages'):
+        body = functions.get(name,'')
+        if '@sweet_checked_pages(' in body:
+            body += functions.get('sweet_checked_pages','')
+        operations = ('@sweet_vendor_change_pages(', '@sweet_vendor_check_pages(')
+        if not all(op in body for op in operations):
+            raise ValueError('Review transaction and readback in '+name)
+        print('SWEET retained protected body',name,'in bitcode. Runtime use unverified.')
+
+
 if __name__ == '__main__':
     marker = '@sweet_pinned_plan = internal global %struct.sweet_seal_plan zeroinitializer, section "__DATA,__const", align 8'
     retain = '@llvm.compiler.used = appending global [1 x ptr] [ptr @sweet_pinned_plan], section "llvm.metadata"'

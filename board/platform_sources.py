@@ -118,6 +118,15 @@ MARK_AS_PMAP_TEXT static void pmap_phys_write_disable(vm_address_t va);
 #endif
 ''')
     for action,op in (('lockdown','SWEET_CS_PROTECT'),('unlockdown','SWEET_CS_RELEASE')):
+        # The Apple monitor callers are conditional. Require both protected
+        # bodies to be emitted so the object audit can inspect them even
+        # while this board lacks those runtime services.
+        signature = ('MARK_AS_PMAP_TEXT static inline void\npmap_cs_'+action+
+                     '_pages(vm_address_t kva, vm_size_t size, bool ppl_writable)\n')
+        insert(pmap,signature,'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+__attribute__((used))
+#endif
+''',before=True)
         marker = '\tpmap_ppl_'+action+'_pages(kva, size, 0, ppl_writable);\n'
         insert(pmap,marker,'''#if defined(ARM64_BOARD_CONFIG_SWEET)
     if (!sweet_checked_pages('''+op+''', kva, size, ppl_writable)) {

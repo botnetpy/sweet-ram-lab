@@ -56,6 +56,7 @@ trial() {
 from pathlib import Path
 import os
 import subprocess
+from board.monitor.check_pin import inspect_pages
 files = [p for p in Path('xnu/BUILD').rglob('*') if 'SWEET' in str(p) and p.is_file()]
 print('SWEET object counts', {ext:sum(p.suffix==ext and p.stat().st_size>0 for p in files) for ext in ('.o','.cpo')})
 wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init IOKitBSDInit vfs_cache IOSkywalkSupport'.split())
@@ -82,6 +83,7 @@ wanted.update('locore caches_asm pmap_cs pmap_data pmap_ppl_interface pmap_iommu
 wanted.add('sweet_policy')
 confirmed = set()
 gate_objects = []
+page_objects = []
 for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
@@ -100,6 +102,8 @@ for obj in files:
                 print('SWEET verified imports',obj.name,*sorted(required[obj.stem]))
         if obj.stem == 'sweet_gate':
             gate_objects.append(str(obj))
+        if obj.stem == 'pmap':
+            page_objects.append(obj)
     if obj.stem=='arm_init':
         imports = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
         inputs = {'_sweet_adt_check_seeded_bank':'PE device tree',
@@ -142,6 +146,8 @@ if set(required) != confirmed:
         raise SystemExit('Required protected interfaces missing from build')
 else:
     print('SWEET verified five previously blocked objects and seven protection dependencies')
+for obj in page_objects:
+    inspect_pages(obj)
 PY
         find xnu/BUILD -path '*SWEET*' -type f \( -name 'config*.h' -o -name '*.cflags' -o -name '.CFLAGS' \) \
             -exec grep -Eoh 'CONFIG_(PMAP_PPL|KERNEL_INTEGRITY|SECURE_BSD_ROOT|CPU_COUNTERS|SPTM)(=[[:digit:]]+)?' {} + | sort -u || true
