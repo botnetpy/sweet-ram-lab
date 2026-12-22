@@ -3,6 +3,8 @@
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true
 test "$(uname -m)" = x86_64
+test -s "${SWEET_BOARD_ARCHIVE:?missing board archive}"
+test "$(basename "$SWEET_BOARD_ARCHIVE")" = libSWEET.os.RELEASE.a
 export DEVELOPER_DIR=/Applications/Xcode_26.5.app/Contents/Developer
 xcodebuild -version
 test "$(xcrun --sdk macosx --show-sdk-version)" = 26.5
@@ -122,6 +124,7 @@ if test -n "${SWEET_TC_INCLUDE:-}"; then
     sdk_inc="$sdk_inc -I$SWEET_TC_INCLUDE"
 fi
 trial kernel make -C xnu -j4 "${makeflags[@]}" "${kdk_args[@]}" \
+    "SWEET_BOARD_ARCHIVE=$SWEET_BOARD_ARCHIVE" \
     "INCFLAGS_SDK=$sdk_inc" "INCFLAGS_PLATFORM=$platform_inc" "LDFLAGS_KERNEL_SDK=$sdk_lib" \
     TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
 test "$deps" -eq 0

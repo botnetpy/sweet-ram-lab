@@ -34,6 +34,14 @@ insert(defs, machines, ' SWEET')
 insert(defs, '# Opt-ins:\nWARNFLAGS_STD :=', 'WARNFLAGS_STD := $(WARNFLAGS_STD) -Wno-error=reserved-identifier\n\n', before=True)
 vm_flags, = re.findall(r'^MACHINE_FLAGS_ARM64_VMAPPLE = .+$', (root/defs).read_text(), re.M)
 insert(defs, vm_flags, '\nMACHINE_FLAGS_ARM64_SWEET = -DARM64_BOARD_CONFIG_SWEET -march=armv8.2-a')
+# Resolve the actual experimental board archive only for the new machine.
+# The signed KDK and existing machine rules are never overwritten.
+apple_link, = re.findall(r'^ +LDFLAGS_KERNEL_ONLY \+= -rdynamic -Wl,-force_load,\$\(KDKROOT\)/System/Library/KernelSupport/lib.*$', (root/defs).read_text(), re.M)
+insert(defs, apple_link, '''ifeq ($(CURRENT_MACHINE_CONFIG),SWEET)
+        LDFLAGS_KERNEL_ONLY += -rdynamic -Wl,-force_load,$(SWEET_BOARD_ARCHIVE)
+else
+''',before=True)
+insert(defs, apple_link, '\nendif')
 insert(config, '#ifndef HAS_UNCORE_CTRS', '''#ifdef ARM64_BOARD_CONFIG_SWEET
 /* Capacity bounds for SM7150. Only the boot CPU is brought up initially.
  * These bounds imply no Apple-specific hardware capabilities. */
@@ -67,6 +75,17 @@ insert(bsd, 'if (0 == (err = vfs_mountroot())) {\n\t\t\tbreak;\n\t\t}', '''
 init = 'osfmk/arm/arm_init.c'
 io = 'iokit/bsddev/IOKitBSDInit.cpp'
 listing = 'pexpert/conf/files.arm64'
+insert(init, '#include <pexpert/pexpert.h>', '''
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+#include "../../pexpert/arm/sweet/sweet_adt.h"
+#endif''')
+insert(init, 'PE_init_platform(FALSE, args); /* Get platform expert set up */', '''
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+	if (!sweet_adt_check_bank(args->deviceTreeP, args->deviceTreeLength,
+	    args->physBase, args->memSize, args->topOfKernelData)) {
+		panic("SWEET rejected inconsistent hardware tree");
+	}
+#endif''')
 insert(init, 'boot_args const_boot_args BOOTARGS_SECTION_ATTR;', '''
 #if defined(ARM64_BOARD_CONFIG_SWEET)
 extern uint64_t sweet_original_args_va;
@@ -123,11 +142,10 @@ for sym in ('mdevadd', 'mdevlookup', 'mdevgetrange'):
     decls.append(decl)
 decls.append(decls[0].replace('mdevadd(', 'sweet_md0_add('))
 (dest/'md_api.h').write_text('\n'.join(decls)+'\n')
-for src in [Path('binding.h'), Path('ram_guard.h'), board/'handoff.h', board/'storage.h',
+for src in [Path('binding.h'), Path('ram_guard.h'), board/'handoff.h', board/'storage.h', board/'platform/adt/sweet_adt.h',
             board/'boot/sweet_boot.h', board/'irq/sweet_irq.h']:
     shutil.copyfile(src,dest/src.name)
-for src in [Path('binding.c'), board/'handoff.c', board/'boot/sweet_boot.c',
-            board/'irq/sweet_irq.c', board/'irq/sweet_irq_el1.c']:
+for src in [Path('binding.c'), board/'handoff.c']:
     target = dest/('sweet_binding.c' if src.name == 'binding.c' else src.name)
     target.write_text('#if defined(ARM64_BOARD_CONFIG_SWEET)\n'+src.read_text()+'\n#endif\n')
     with (root/listing).open('a') as f:

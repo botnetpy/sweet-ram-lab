@@ -63,6 +63,8 @@ jobs:
           path: dispatch
       - name: Stage board on pinned XNU
         run: python3 board/stage.py
+      - name: Sanitize test suites and build the ARM64e SWEET board archive
+        run: bash board/platform.sh
       - name: Verify and inspect temporary Apple KDK 26.5 build 25F71
         env:
           KIT_RUNNER: ${{ runner.environment }}
