@@ -8,6 +8,8 @@ out=$(mktemp -d "$RUNNER_TEMP/seal.XXXXXX")
 flags=(-I board/platform -I "$d" -std=c11 -Wall -Wextra -Werror -Wmissing-prototypes)
 tests=(-DSWEET_HOST_TEST -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 common=("$d/policy.c" board/platform/sweet_monitor.c)
+xcrun clang "${flags[@]}" "${tests[@]}" "$d/test_pages.c" -o "$out/pages"
+"$out/pages"
 for pair in service:test_seal gate:test_gate; do
     xcrun clang "${flags[@]}" "${tests[@]}" "${common[@]}" \
         "$d/${pair%:*}.c" "$d/${pair#*:}.c" -o "$out/host"

@@ -16,6 +16,8 @@ The [readback verifier](policy.c) checks ranges and exact agreement on the boot 
 
 ## Testing
 
+[Page protection](pages.h) checks nonempty ranges, rejects wraparound and requires whole 16 KiB pages for code signing. The provider must authenticate both the transition and fresh readback for the exact request. A receipt alone cannot authorize access. The platform must independently verify translation, ownership, permitted transitions, DMA isolation and replay state. Firmware and the actual page ownership service remain unavailable.
+
 The first accepted reset response pins the entire plan for this boot. Lockdown and root verification must match it, even if a different map has an internally consistent proof. The [late-constant section](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/libkern/libkern/section_keywords.h#L41-L51) holds the pinned copy. The atomic phase counter remains separate. Any error, invalid order, re-entry or replay closes the session. The actual vendor service must independently authenticate each response and enforce freshness. Symbol checks confirm the object section only. Hardware write protection remains unverified.
 
 Each kernel test starts a new host process. This includes fourteen cases in which the plan and proof switch together at lockdown or at root verification. There is no in-process reset API.

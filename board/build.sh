@@ -69,7 +69,7 @@ required = {
                    '_sweet_vendor_read_protected','_sweet_seal_evidence','_sweet_seal_same'},
     'start': {'_sweet_vendor_pac_bootstrap','_sweet_vendor_pac_reject',
               '_sweet_vendor_cpu_tunables','_sweet_vendor_cpu_reject'},
-    'pmap': {'_sweet_vendor_dma_bootstrap'},
+    'pmap': {'_sweet_vendor_dma_bootstrap','_sweet_vendor_change_pages','_sweet_vendor_check_pages'},
     'cswitch': {'_sweet_vendor_pac_switch','_sweet_vendor_pac_reject'},
     'machine_routines_asm': {'_sweet_vendor_pac_enable_jop','_sweet_vendor_pac_disable_jop'},
     'status': {'_pmap_auth_user_ptr','_pmap_sign_user_ptr'},

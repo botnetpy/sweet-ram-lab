@@ -1,4 +1,5 @@
 """Bring the public ARM64 platform units into the disposable SWEET build."""
+from pathlib import Path
 
 
 def add_platform_sources(root, insert):
@@ -69,4 +70,61 @@ extern int sweet_vendor_dma_bootstrap(void);
 ''',before=True)
     insert(pmap,bootstrap,'#endif\n')
     print('SWEET selects six public pmap and eleven ARM platform sources. DMA and CPU providers required.')
-    return {listing, start, pmap}
+    # Forward declarations match the existing definitions exactly.
+    data = 'osfmk/arm/pmap/pmap_data.c'
+    mark = 'void\npmap_mark_page_for_cache_flush(pmap_paddr_t pa)\n'
+    insert(data,mark,'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+void pmap_mark_page_for_cache_flush(pmap_paddr_t pa);
+#endif
+''',before=True)
+    disable = 'MARK_AS_PMAP_TEXT static void\npmap_phys_write_disable(vm_address_t va)\n'
+    body = (root/pmap).read_text()
+    if body.count(disable)!=1:
+        raise ValueError('Review physical write protection')
+    insert(pmap,'#if __ARM_VMSA__ != 8\n','''#if defined(ARM64_BOARD_CONFIG_SWEET)
+MARK_AS_PMAP_TEXT static void pmap_phys_write_disable(vm_address_t va);
+#endif
+
+''',before=True)
+
+    # The public PV table exposes an IOMMU marker. The private Apple
+    # device lookup is used only for panic formatting. Preserve the panic
+    # in both cases without dereferencing or disclosing the tagged pointer.
+    diagnostics = [line for line in body.splitlines(keepends=True) if
+                   'panic("pmap_page_protect:' in line and 'owned by iommu %p' in line]
+    if len(diagnostics)!=2 or body.count('ptep_get_iommu(')!=2:
+        raise ValueError('Review IOMMU ownership diagnostics')
+    for line in diagnostics:
+        ending = body[body.index(line)+len(line):].splitlines(keepends=True)[0]
+        if ending.strip()!='ppnum, ptep_get_iommu(pte_p), pve_p);':
+            raise ValueError('Unexpected IOMMU diagnostic')
+        reason = 'locked' if 'locked down' in line else 'compression attempt on'
+        insert(pmap,line+ending,'#if defined(ARM64_BOARD_CONFIG_SWEET)\n'
+               '                panic("SWEET '+reason+' IOMMU page 0x%x", ppnum);\n#else\n',before=True)
+        insert(pmap,line+ending,'#endif\n')
+
+    # The non-Apple monitor must mediate these operations. No success
+    # without a protected transaction and matching readback.
+    target = root/'osfmk/arm/pmap/sweet_pages.h'
+    with target.open('x') as stream:
+        stream.write((Path(__file__).parent/'monitor/pages.h').read_text())
+    insert(pmap,'extern int sweet_vendor_dma_bootstrap(void);\n','#include "sweet_pages.h"\n')
+    for action in ('pin','unpin'):
+        marker = 'pmap_'+action+'_kernel_pages(vm_offset_t kva __unused, size_t nbytes __unused)\n{\n'
+        insert(pmap,marker,'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+    if (!sweet_checked_pages(SWEET_'''+action.upper()+''', kva, nbytes, 0)) {
+        panic("SWEET page ownership transaction failed");
+    }
+#endif
+''')
+    for action,op in (('lockdown','SWEET_CS_PROTECT'),('unlockdown','SWEET_CS_RELEASE')):
+        marker = '\tpmap_ppl_'+action+'_pages(kva, size, 0, ppl_writable);\n'
+        insert(pmap,marker,'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+    if (!sweet_checked_pages('''+op+''', kva, size, ppl_writable)) {
+        panic("SWEET unverified code-signing page transition");
+    }
+#else
+''',before=True)
+        insert(pmap,marker,'#endif\n')
+    print('SWEET requires protected page transactions and verified readback.')
+    return {listing, start, pmap, data}
