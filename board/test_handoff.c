@@ -94,7 +94,7 @@ int main(void)
     CASE(0, b.machineType=1);
     CASE(0, b.bootFlags=1);
     CASE(0, b.memSizeActual++);
-    CASE(0, b.CommandLine[1023]='x');
+    CASE(0, b.CommandLine[sizeof(b.CommandLine)-1]='x');
     CASE(0, b.CommandLine[5]='1');
     CASE(0, b.topOfKernelData++);
     CASE(0, b.virtBase=UINT64_MAX);

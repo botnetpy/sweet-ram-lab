@@ -3,7 +3,7 @@
 #include "handoff.h"
 #include "sweet_boot.h"
 
-_Static_assert(sizeof(boot_args) == 1152, "unexpected boot ABI");
+_Static_assert(sizeof(boot_args) == SWEET_LAB_BOOT_BYTES, "unexpected boot ABI");
 _Static_assert(offsetof(boot_args, CommandLine) == 108, "unexpected boot line");
 _Static_assert(BOOT_LINE_LENGTH == SWEET_LAB_XNU_BYTES, "boot field width");
 

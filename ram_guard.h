@@ -9,7 +9,15 @@
 #define SWEET_LAB_DISK_BYTES (UINT64_C(16) << 20)
 #define SWEET_LAB_PAGE_BYTES UINT64_C(16384)
 #define SWEET_LAB_INPUT_BYTES 608u
+#if defined(SWEET_XNU_8796)
+#define SWEET_LAB_XNU_BYTES 608u
+#define SWEET_LAB_BOOT_BYTES 736u
+#define SWEET_LAB_FLAGS_OFFSET 720u
+#else
 #define SWEET_LAB_XNU_BYTES 1024u
+#define SWEET_LAB_BOOT_BYTES 1152u
+#define SWEET_LAB_FLAGS_OFFSET 1136u
+#endif
 
 static inline int lab_exact_cmd(const char *buf, size_t len, size_t field_size)
 {

@@ -19,14 +19,18 @@ void sweet_log_sync(void);
 int main(void)
 {
     unsigned total=0;
-    char cmd[1024]="rd=md0";
-    CHECK(lab_xnu_cmd(cmd,1024));
+    char cmd[SWEET_LAB_XNU_BYTES]="rd=md0";
+    CHECK(lab_xnu_cmd(cmd,sizeof(cmd)));
     CHECK(lab_loader_cmd(cmd,608));
+#if defined(SWEET_XNU_8796)
+    CHECK(!lab_xnu_cmd(cmd,1024));
+#else
     CHECK(!lab_xnu_cmd(cmd,608));
+#endif
     CHECK(!lab_loader_cmd(cmd,1024));
-    CHECK(!lab_xnu_cmd(NULL,1024));
+    CHECK(!lab_xnu_cmd(NULL,sizeof(cmd)));
     CHECK(!lab_loader_cmd(cmd,7));
-    for (size_t i=0; i<1024; ++i) {
+    for (size_t i=0; i<sizeof(cmd); ++i) {
         cmd[i]^=1;
         CHECK(!lab_xnu_cmd(cmd,sizeof(cmd)));
         if (i<608) CHECK(!lab_loader_cmd(cmd,608));

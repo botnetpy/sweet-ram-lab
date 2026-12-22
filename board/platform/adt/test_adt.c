@@ -239,9 +239,9 @@ int main(void)
     pages->b.CommandLine[5]='1';
     CHECK(!sweet_early_tree_ok(&pages->b,args_va));
     pages->b.CommandLine[5]='0';
-    pages->b.CommandLine[1023]='x';
+    pages->b.CommandLine[sizeof(pages->b.CommandLine)-1]='x';
     CHECK(!sweet_early_tree_ok(&pages->b,args_va));
-    pages->b.CommandLine[1023]=0;
+    pages->b.CommandLine[sizeof(pages->b.CommandLine)-1]=0;
     CHECK(sweet_early_tree_ok(&pages->b,args_va));
     puts("Early RAM selector and complete padding checked before PE.");
     for (unsigned i = 0; i < 256; ++i) CHECK(pages->tree[seed+i] == i);

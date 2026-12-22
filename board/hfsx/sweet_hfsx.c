@@ -151,6 +151,9 @@ static enum sweet_hfsx_state process(view p, unsigned n)
     const uint64_t base=UINT64_C(1)<<32;
     unsigned sig=n-PAGE;
     view sec=p+176, initial=p+328, cmd=p+616, blob=p+PAGE;
+#if defined(SWEET_XNU_8796)
+    if (le32(p+8)!=0) return SWEET_HFSX_INVALID; /* plain ARM64 only */
+#endif
     if (le32(p)!=0xfeedfacf || le32(p+4)!=0x0100000c ||
         (le32(p+8)!=0 && le32(p+8)!=2) || le32(p+12)!=2 ||
         le32(p+16)!=5 || le32(p+20)!=600 || le32(p+24)!=1 || le32(p+28) ||

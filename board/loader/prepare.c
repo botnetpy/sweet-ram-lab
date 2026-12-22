@@ -4,7 +4,9 @@
 #include "../platform/adt/sweet_early.h"
 
 enum { HEADER = 36, FIELD = 256, EXTRA = HEADER + FIELD };
-_Static_assert(sizeof(boot_args) == 1152, "unexpected XNU ABI");
+_Static_assert(sizeof(boot_args) == SWEET_LAB_BOOT_BYTES, "unexpected XNU ABI");
+_Static_assert(BOOT_LINE_LENGTH == SWEET_LAB_XNU_BYTES, "wrong XNU command width");
+_Static_assert(SWEET_LAB_INPUT_BYTES <= BOOT_LINE_LENGTH, "loader input must fit");
 _Static_assert(offsetof(boot_args, CommandLine) == 108, "unexpected command offset");
 _Static_assert(sizeof(struct sweet_loader_pages) == 32768, "metadata spans two pages");
 _Static_assert(offsetof(struct sweet_loader_pages, second) == 16384, "argument page offset");

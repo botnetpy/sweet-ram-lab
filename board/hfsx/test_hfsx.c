@@ -71,6 +71,11 @@ static void test(unsigned char *v, enum sweet_hfsx_state expected)
     const unsigned macho[]={0,4,8,12,16,20,24,28,32,36,40,64,104,136,160,176,208,
         223,224,240,256,296,304,328,332,336,340,600,616,620,624,628,632};
     for (unsigned i=0; i<sizeof(macho)/sizeof(macho[0]); i++) reject_change(v,DATA+macho[i]);
+#if defined(SWEET_XNU_8796)
+    v[DATA+8]=2;
+    CHECK(sweet_hfsx_preflight(v,SIZE)==SWEET_HFSX_INVALID);
+    v[DATA+8]=0;
+#endif
     for (unsigned i=0; i<20; i++) reject_change(v,SIG+i);
     const unsigned cd=SIG+(expected==SWEET_HFSX_DIAGNOSTIC ? 20 : 28);
     const unsigned codes[]={0,4,7,11,19,23,27,31,35,39};
