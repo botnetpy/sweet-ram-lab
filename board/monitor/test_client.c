@@ -24,6 +24,35 @@ static const enum sweet_action steps[] = {
 };
 static unsigned calls, at, issue, lifecycle;
 static struct sweet_result previous;
+static struct sweet_seal service;
+
+/* Drive the real command and fresh evidence paths through a synthetic
+ * fixture. A clean run has two independent observations per command. */
+struct device_state { unsigned installs, locks, reads; };
+static struct device_state device;
+static int install(void *ctx, const struct sweet_seal_plan *p, uint64_t serial)
+{
+    CHECK(ctx == &device && serial == 1 && sweet_seal_same(&plan,p));
+    CHECK(!device.installs && !device.locks && !device.reads);
+    ++device.installs;
+    return 0;
+}
+static int seal(void *ctx, const struct sweet_seal_plan *p, uint64_t serial)
+{
+    CHECK(ctx == &device && serial == 2 && sweet_seal_same(&plan,p));
+    CHECK(device.installs == 1 && device.reads == 2 && !device.locks);
+    ++device.locks;
+    return 0;
+}
+static int observe(void *ctx, uint64_t serial, struct sweet_seal_proof *out)
+{
+    CHECK(ctx == &device && serial == 1 + device.reads/2);
+    CHECK(device.installs == 1 && device.locks == (unsigned)(serial >= 2));
+    ++device.reads;
+    *out = (struct sweet_seal_proof){.plan=plan, .serial=serial,
+        .reset_entry=plan.map.vectors.start, .guards=serial == 1 ? SWEET_RESET_FIXED : SWEET_ALL_GUARDS};
+    return 0;
+}
 
 int sweet_platform_exchange(const struct sweet_call *c, struct sweet_result *r)
 {
@@ -37,11 +66,16 @@ int sweet_platform_exchange(const struct sweet_call *c, struct sweet_result *r)
               c->operation == SWEET_CS_PROTECT &&
               c->receipt == (c->action == SWEET_PAGES ? 0 : UINT64_C(0xdeadbeef)));
     *r = (struct sweet_result){
-        .echo=*c, .active=1, .isolated=calls >= 3, .committed=1, .lifecycle=lifecycle,
-        .state={.plan=plan, .serial=c->serial, .reset_entry=plan.map.vectors.start,
-                .guards=c->serial == 1 ? SWEET_RESET_FIXED : SWEET_ALL_GUARDS},
+        .echo=*c, .active=1, .isolated=1, .committed=1, .lifecycle=lifecycle,
+        .state={.plan=plan},
         .page_receipt=calls >= 14 ? UINT64_C(0xdeadbeef) : 0
     };
+    if (c->action == SWEET_COMMAND) {
+        CHECK(sweet_seal_request(&service, (enum sweet_monitor_op)c->operation,
+                                 &plan, c->serial, &r->state));
+    } else if (c->action == SWEET_PROOF) {
+        CHECK(sweet_seal_readback(&service, c->serial, &r->state));
+    }
     if (calls == at) {
         switch (issue) {
         case 1: return -1;
@@ -95,6 +129,8 @@ int main(int argc, char **argv)
     at=(unsigned)atoi(argv[1]);
     issue=(unsigned)atoi(argv[2]);
     lifecycle=(!at && issue == 1) ? SWEET_FUSED_DEVELOPMENT : SWEET_FUSED_PRODUCTION;
+    const struct sweet_seal_device backend = {&device, install, seal, observe};
+    CHECK(sweet_seal_start(&service,&plan,&backend));
     if (!at && issue == 2) {
         CHECK(sweet_vendor_dma_bootstrap() != 0 && !calls);
     } else if (!at && issue == 3) {
@@ -103,6 +139,7 @@ int main(int argc, char **argv)
     } else {
         CHECK(run() == !at);
         CHECK(calls == (at ? at : 15));
+        if (!at) CHECK(device.reads == 6 && device.installs == 1 && device.locks == 1);
     }
     unsigned before=calls;
     CHECK(sweet_client_activate() != 0 && calls == before);

@@ -50,3 +50,32 @@ int sweet_seal_request(struct sweet_seal *s, enum sweet_monitor_op op,
     *out = observed;
     return 1;
 }
+
+int sweet_seal_readback(struct sweet_seal *s, uint64_t serial,
+                        struct sweet_seal_proof *out)
+{
+    if (!out) return 0;
+    *out = (struct sweet_seal_proof){0};
+    if (!s || s->initialized != 1 || !serial || serial != s->serial) return 0;
+    const enum sweet_monitor_step committed =
+        serial == 1 ? SWEET_MONITOR_ENTRY : SWEET_MONITOR_LOCKED;
+    if (s->phase != committed) return 0;
+
+    /* The command already committed. Only the protected reader may
+     * supply new evidence. Do not reuse the command's observation. */
+    const struct sweet_seal_plan plan = s->trusted;
+    const struct sweet_seal_device hw = s->hardware;
+    struct sweet_seal_proof observed = {0};
+    s->phase = SWEET_MONITOR_BUSY;
+    if (!sweet_seal_plan_valid(&plan) || !hw.read_protected ||
+        hw.read_protected(hw.context,serial,&observed) ||
+        s->initialized != 1 || s->phase != SWEET_MONITOR_BUSY ||
+        s->serial != serial || !sweet_seal_same(&plan,&s->trusted) ||
+        !sweet_seal_evidence(&plan,serial,&observed)) {
+        s->phase = SWEET_MONITOR_POISONED;
+        return 0;
+    }
+    s->phase = committed;
+    *out = observed;
+    return 1;
+}

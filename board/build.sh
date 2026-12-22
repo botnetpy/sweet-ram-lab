@@ -59,7 +59,7 @@ trial() {
 from pathlib import Path
 import os
 import subprocess
-from board.monitor.check_pin import inspect_pages
+from board.monitor.check_pin import inspect, inspect_pages
 from board.export_view import audit
 files = [p for p in Path('xnu/BUILD').rglob('*') if 'SWEET' in str(p) and p.is_file()]
 print('SWEET object counts', {ext:sum(p.suffix==ext and p.stat().st_size>0 for p in files) for ext in ('.o','.cpo')})
@@ -102,6 +102,8 @@ for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
     print("SWEET object observed",obj.name)
+    if obj.stem == 'sweet_client':
+        print('SWEET release session pin verified in',inspect(obj,client=True),'__DATA,__const')
     if obj.stem in definitions:
         defined = subprocess.check_output(['xcrun','nm','-gUj',str(obj)],text=True).splitlines()
         if definitions[obj.stem].difference(defined):

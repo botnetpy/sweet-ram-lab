@@ -5,18 +5,19 @@ import subprocess
 import sys
 
 
-def inspect_ir(ir):
-    records = [s for s in ir.splitlines() if s.startswith('@sweet_pinned_plan = ')]
+def inspect_ir(ir, client=False):
+    symbol, kind = ('sweet_session_pin','sweet_session') if client else ('sweet_pinned_plan','sweet_seal_plan')
+    records = [s for s in ir.splitlines() if s.startswith('@'+symbol+' = ')]
     if len(records) != 1 or not re.search(
-        r'\bglobal\s+%struct\.sweet_seal_plan(?:\.\d+)?\s+zeroinitializer,\s+section "__DATA,__const"(?:,|$)',
+        r'\bglobal\s+%struct\.'+kind+r'(?:\.\d+)?\s+zeroinitializer,\s+section "__DATA,__const"(?:,|$)',
         records[0]):
         raise ValueError('Missing late-constant plan declaration in LLVM IR')
     if not any(re.match(r'@llvm\.(?:compiler\.)?used\s*=',s) and
-               re.search(r'@sweet_pinned_plan\b',s) for s in ir.splitlines()):
+               re.search(r'@'+symbol+r'\b',s) for s in ir.splitlines()):
         raise ValueError('Missing retained plan in LLVM IR')
 
 
-def inspect(path):
+def inspect(path, client=False):
     with path.open('rb') as stream:
         magic = stream.read(4)
     if magic in (b'BC\xc0\xde', b'\xde\xc0\x17\x0b'):
@@ -25,11 +26,12 @@ def inspect(path):
         cmd = ['xcrun','clang','-target','arm64e-apple-macos26.5','-x','ir',
                '-S','-emit-llvm',str(path),'-o','-']
         ir = subprocess.check_output(cmd, text=True)
-        inspect_ir(ir)
+        inspect_ir(ir,client)
         return 'LLVM bitcode'
     if magic == b'\xcf\xfa\xed\xfe':
         lines = subprocess.check_output(['xcrun','nm','-m',str(path)],text=True)
-        hits = [s for s in lines.splitlines() if s.endswith(' _sweet_pinned_plan')]
+        suffix = ' _sweet_session_pin' if client else ' _sweet_pinned_plan'
+        hits = [s for s in lines.splitlines() if s.endswith(suffix)]
         if len(hits) != 1 or '(__DATA,__const)' not in hits[0]:
             raise ValueError('Missing late-constant plan in the Mach-O object')
         return 'Mach-O'
@@ -55,6 +57,7 @@ if __name__ == '__main__':
     retain = '@llvm.compiler.used = appending global [1 x ptr] [ptr @sweet_pinned_plan], section "llvm.metadata"'
     good = marker+'\n'+retain
     inspect_ir(good)
+    inspect_ir(good.replace('sweet_pinned_plan','sweet_session_pin').replace('sweet_seal_plan','sweet_session'),True)
     for bad in (marker, retain, good.replace('__const','__data'),
                 good.replace('sweet_pinned_plan','other_object'), marker+'\n'+good):
         try:

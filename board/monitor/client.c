@@ -9,6 +9,9 @@ struct sweet_session {
 };
 #if defined(__arm64__) || defined(ARM64_BOARD_CONFIG_SWEET)
 #include <libkern/section_keywords.h>
+#if !defined(__arm64e__) || !__has_feature(ptrauth_calls)
+#error SWEET protection client requires ARM64e
+#endif
 #if defined(__BUILDING_XNU_LIBRARY__) || defined(SWEET_HOST_TEST)
 #error SWEET client requires the XNU late-constant section
 #endif
@@ -57,7 +60,7 @@ static int exchange(struct sweet_call expected, struct sweet_result *result,
     struct sweet_call sent = expected;
     if (sweet_platform_exchange(&sent, result) ||
         !same_call(&expected, &sent) || !same_call(&expected, &result->echo) ||
-        result->active != 1 || result->committed != 1 ||
+        result->active != 1 || result->committed != 1 || result->isolated != 1 ||
         (result->lifecycle != SWEET_FUSED_PRODUCTION &&
          result->lifecycle != SWEET_FUSED_DEVELOPMENT) ||
         !sweet_seal_plan_valid(&result->state.plan) ||
@@ -65,9 +68,6 @@ static int exchange(struct sweet_call expected, struct sweet_result *result,
     if (expected.action != SWEET_ACTIVATE &&
         (result->lifecycle != sweet_session_pin.lifecycle ||
          !sweet_seal_same(&sweet_session_pin.plan, &result->state.plan))) return refuse();
-    if (required == ISOLATING || required == ISOLATED) {
-        if (result->isolated != 1) return refuse();
-    }
     return 0;
 }
 
@@ -86,6 +86,8 @@ int sweet_client_activate(void)
 
 int sweet_vendor_dma_bootstrap(void)
 {
+    /* Secure firmware must have isolated the bank before launching XNU.
+     * Reconfirm the existing isolation when the pmap claims the bank. */
     if (!transit(ACTIVE, ISOLATING)) return refuse();
     struct sweet_result applied = {0}, inspected = {0};
     if (exchange((struct sweet_call){ .action = SWEET_ISOLATE }, &applied, ISOLATING) ||

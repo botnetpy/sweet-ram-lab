@@ -94,6 +94,12 @@ ml_device_is_prod_fused(void)
 ''', before=True)
     boot = (root/'osfmk/kern/startup.c').read_text()
     init = (root/'osfmk/arm/arm_init.c').read_text()
+    vm = (root/'osfmk/arm64/arm_vm_init.c').read_text()
+    if (vm.count('ml_enable_monitor();') != 1 or
+            vm.index('ml_enable_monitor();') >= vm.index('\tpmap_bootstrap(') or
+            init.index('\tarm_vm_init(') >= init.index('cpu_machine_idle_init(TRUE);')):
+        raise ValueError('Monitor activation must precede pmap bootstrap and CPU reset setup')
+    print('SWEET initial DMA confirmation required before pmap bootstrap, pre-boot isolation still mandatory.')
     if (init.count('cpu_machine_idle_init(TRUE);') != 1 or
             init.index('cpu_machine_idle_init(TRUE);') >= init.index('machine_startup(args);') or
             boot.index('machine_lockdown();') >= boot.index('bsd_init();')):

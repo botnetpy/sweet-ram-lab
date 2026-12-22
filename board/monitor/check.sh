@@ -53,13 +53,12 @@ fi
 grep -q '_sweet_platform_exchange' "$out/transport.log"
 echo 'SWEET negative link test passed. Client requires external authenticated transport.'
 xcrun clang "${flags[@]}" "${tests[@]}" "${common[@]}" "$d/gate.c" \
-    "$d/client.c" "$d/test_client.c" -o "$out/client"
+    "$d/service.c" "$d/client.c" "$d/test_client.c" -o "$out/client"
 for kind in 0 1 2 3; do "$out/client" 0 "$kind"; done
 count=4
 for step in {1..15}; do
     for issue in {1..25}; do
         if (( (issue == 18 || issue == 19) && step < 2 )); then continue; fi
-        if (( issue == 20 && step < 3 )); then continue; fi
         if (( issue >= 21 && issue <= 23 )); then
             case "$step" in 6|7|9|10|12|13) ;; *) continue ;; esac
         fi
@@ -68,7 +67,7 @@ for step in {1..15}; do
         count=$((count+1))
     done
 done
-test "$count" -eq 321
+test "$count" -eq 323
 echo "SWEET protection client passed $count isolated host cases with synthetic replies."
 
 # The trusted-side modules must be freestanding AArch64 ELF relocatables.
@@ -88,6 +87,7 @@ ln -s "$PWD/xnu/libkern/libkern/section_keywords.h" "$out/headers/libkern/sectio
 xcrun clang "${flags[@]}" -I "$out/headers" -target arm64e-apple-macos26.5 -O2 -ffreestanding \
     -fno-builtin -mkernel -mgeneral-regs-only -fstack-protector-strong \
     -ftrivial-auto-var-init=zero -c "$d/client.c" -o "$out/client.macho"
+xcrun lipo "$out/client.macho" -verify_arch arm64e
 xcrun nm -uj "$out/client.macho" > "$out/client-imports"
 grep -Fxq _sweet_platform_exchange "$out/client-imports"
 xcrun nm -m "$out/client.macho" > "$out/client-sections"

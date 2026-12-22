@@ -27,6 +27,11 @@ struct sweet_result {
  * enforces replay protection, boot policy, CPU ownership, page mappings
  * and readbacks. Serialize hardware transitions in protected state. Never
  * serialize these structs directly or trust a plan supplied by the caller.
+ * The DMA exclusion must already be effective when the loader first uses
+ * the bank and persist across every request. SWEET_ISOLATE binds the pmap
+ * to the existing protection and must never open a DMA window. SWEET_PROOF
+ * invokes a fresh hardware read of the last committed serial. It does not
+ * reissue a command. Every exchange requires a distinct authenticated ticket.
  * Early calls must be synchronous without a heap, blocking or interrupts. */
 extern int sweet_platform_exchange(const struct sweet_call *, struct sweet_result *);
 int sweet_client_activate(void);

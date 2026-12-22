@@ -46,6 +46,7 @@ struct fixture {
     struct sweet_seal_proof response;
     unsigned installs, locks, reads;
     int install_status, lock_status, read_status;
+    unsigned disturb;
 };
 
 static unsigned calls(const struct fixture *f)
@@ -73,8 +74,15 @@ static int observe(void *context, uint64_t serial, struct sweet_seal_proof *proo
 {
     struct fixture *f = context;
     ++f->reads;
-    CHECK(serial == f->reads);
+    CHECK(serial == f->service.serial && f->service.phase == SWEET_MONITOR_BUSY);
     *proof = f->response;
+    if (f->disturb == 1) ++f->service.serial;
+    if (f->disturb == 2) f->service.phase = SWEET_MONITOR_LOCKED;
+    if (f->disturb == 3) f->service.initialized = 0;
+    if (f->disturb == 4) {
+        ++f->service.trusted.map.boot_epoch;
+        ++proof->plan.map.boot_epoch;
+    }
     return f->read_status;
 }
 
@@ -265,12 +273,97 @@ static void phase_cases(unsigned next)
     }
 }
 
+static void rejected_read(struct sweet_seal *s, uint64_t serial)
+{
+    struct sweet_seal_proof out = expected(1);
+    CHECK(!sweet_seal_readback(s,serial,&out));
+    CHECK(!out.serial && !out.guards && !out.reset_entry && !out.plan.map.boot_epoch);
+}
+
+static void readback_cases(void)
+{
+    struct fixture f = {0};
+    rejected_read(NULL,1);
+    rejected_read(&f.service,1);
+    setup(&f,1);
+    rejected_read(&f.service,0);
+    rejected_read(&f.service,1);
+    CHECK(!calls(&f));
+    for (unsigned serial = 1; serial <= 4; ++serial) {
+        struct sweet_seal_proof out = {0};
+        f.response = expected(serial);
+        CHECK(sweet_seal_request(&f.service,operation(serial),&layout,serial,&out));
+        const unsigned before = calls(&f);
+        const enum sweet_monitor_step phase = f.service.phase;
+        CHECK(!sweet_seal_readback(&f.service,serial,NULL));
+        rejected_read(&f.service,serial-1);
+        rejected_read(&f.service,serial+1);
+        rejected_read(&f.service,serial+(UINT64_C(1)<<32));
+        CHECK(calls(&f) == before);
+        CHECK(f.service.phase == phase && f.service.serial == serial);
+        for (unsigned n = 1; n <= 2; ++n) {
+            out = (struct sweet_seal_proof){0};
+            CHECK(sweet_seal_readback(&f.service,serial,&out));
+            CHECK(sweet_seal_evidence(&layout,serial,&out));
+            CHECK(f.service.serial == serial && f.service.phase == phase);
+            CHECK(f.installs == 1 && f.locks == (unsigned)(serial >= 2));
+            CHECK(calls(&f) == before+n);
+        }
+    }
+}
+
+static void readback_faults(unsigned serial)
+{
+    struct fixture f;
+    setup(&f,serial+1);
+    unsigned before = calls(&f);
+    f.service.phase = serial == 1 ? SWEET_MONITOR_LOCKED : SWEET_MONITOR_ENTRY;
+    rejected_read(&f.service,serial);
+    f.service.phase = SWEET_MONITOR_BUSY;
+    rejected_read(&f.service,serial);
+    CHECK(calls(&f) == before);
+
+    for (unsigned issue = 0; issue <= 12; ++issue) {
+        setup(&f,serial+1);
+        f.response = expected(serial);
+        before = calls(&f);
+        switch (issue) {
+        case 0: f.service.hardware.read_protected = NULL; break;
+        case 1: f.service.trusted.map.boot_epoch = 0; break;
+        case 2: f.read_status = -1; break;
+        case 3: f.read_status = 1; break;
+        case 4: --f.response.serial; break;
+        case 5: ++f.response.serial; break;
+        case 6: ++f.response.plan.map.boot_epoch; break;
+        case 7: f.response.guards ^= SWEET_RESET_FIXED; break;
+        case 8: ++f.response.reset_entry; break;
+        default: f.disturb = issue-8; break;
+        }
+        rejected_read(&f.service,serial);
+        CHECK(f.service.phase == SWEET_MONITOR_POISONED);
+        CHECK(f.installs == 1 && f.locks == (unsigned)(serial >= 2));
+        CHECK(calls(&f) == before+(unsigned)(issue >= 2));
+        before = calls(&f);
+        f.disturb = 0;
+        f.read_status = 0;
+        f.response = expected(serial);
+        rejected_read(&f.service,serial);
+        struct sweet_seal_proof out;
+        CHECK(!sweet_seal_request(&f.service,operation(serial+1),&layout,serial+1,&out));
+        CHECK(calls(&f) == before && f.service.phase == SWEET_MONITOR_POISONED);
+    }
+}
+
 int main(void)
 {
     bounds_and_start();
+    readback_cases();
     struct fixture f;
     setup(&f,5);
-    for (unsigned next = 1; next <= 4; ++next) phase_cases(next);
+    for (unsigned next = 1; next <= 4; ++next) {
+        phase_cases(next);
+        readback_faults(next);
+    }
     printf("%u protected policy assertions passed with synthetic evidence only\n",checks);
     return 0;
 }

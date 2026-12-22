@@ -47,8 +47,8 @@ Lsweet_tunables_ready:
     insert(start,call,'#endif\n')
 
     # The Apple SART and UAT interfaces are platform-specific. On this
-    # target require actual IOMMU/DMA protection before the pmap can use
-    # the bank. The provider authenticates the whole boot plan independently.
+    # target require independent reconfirmation of pre-boot DMA isolation.
+    # The provider authenticates the whole boot plan independently.
     headers = '#include <arm64/ppl/sart.h>\n#include <arm64/ppl/uat.h>\n'
     insert(pmap,headers,'''#if defined(ARM64_BOARD_CONFIG_SWEET)
 extern int sweet_vendor_dma_bootstrap(void);

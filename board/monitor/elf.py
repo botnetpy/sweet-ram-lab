@@ -8,7 +8,7 @@ root = Path(sys.argv[1])
 expected = {
     'policy': {'sweet_seal_same','sweet_seal_plan_valid','sweet_seal_evidence'},
     'sweet_monitor': {'sweet_monitor_layout_ok'},
-    'service': {'sweet_seal_request','sweet_seal_start'}
+    'service': {'sweet_seal_request','sweet_seal_start','sweet_seal_readback'}
 }
 allowed = set.union(*expected.values()) | {
     'memcpy','memset','__stack_chk_fail','__stack_chk_guard'
@@ -40,4 +40,4 @@ for unit, exports in expected.items():
     if names != exports or imports-allowed:
         raise SystemExit(f'Unexpected policy symbols {unit} {names} {imports-allowed}')
     print('AArch64 monitor object',unit,len(b),hashlib.sha256(b).hexdigest())
-print('Checked three freestanding monitor objects and six exports. No hardware backend.')
+print('Checked three freestanding monitor objects and seven exports. No hardware backend.')

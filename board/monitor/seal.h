@@ -28,6 +28,10 @@ struct sweet_seal_device {
     void *context;
     int (*install_reset)(void *, const struct sweet_seal_plan *, uint64_t);
     int (*lock)(void *, const struct sweet_seal_plan *, uint64_t);
+    /* Independently authenticate a fresh hardware observation on EVERY
+     * invocation, including repeated reads of the same command serial.
+     * The protected transport must bind each observation to its own
+     * transaction. The command serial alone cannot establish freshness. */
     int (*read_protected)(void *, uint64_t, struct sweet_seal_proof *);
 };
 struct sweet_seal {
@@ -50,4 +54,8 @@ int sweet_seal_start(struct sweet_seal *service, const struct sweet_seal_plan *t
 int sweet_seal_request(struct sweet_seal *service, enum sweet_monitor_op op,
                        const struct sweet_seal_plan *request, uint64_t serial,
                        struct sweet_seal_proof *out);
+/* Reinspect the last committed command. No install, lock or serial advance.
+ * Any inconclusive observation permanently closes this service instance. */
+int sweet_seal_readback(struct sweet_seal *service, uint64_t serial,
+                        struct sweet_seal_proof *out);
 #endif
