@@ -166,6 +166,8 @@ insert(mono, selector, '\n#endif')
 # These locals are assigned by live operations and consumed only by
 # particular debugging configurations. Preserve assignments and checks.
 release_locals = {
+    'bsd/vfs/vfs_cache.c': {3491:'chain_len'},
+    'iokit/bsddev/skywalk/IOSkywalkSupport.cpp': {416:'kr',839:'ret'},
     'iokit/Kernel/IOUserServer.cpp': {3255:'msgid',3560:'machid',4926:'ret',6598:'ret',7519:'ret'},
     'osfmk/UserNotification/KUNCUserNotifications.c': {82:'kr'},
     'osfmk/kdp/kdp.c': {n:'cnt' for n in (444,478,512,934,976)}
@@ -174,10 +176,19 @@ for path, sites in release_locals.items():
     f = root/path
     lines = f.read_text().splitlines(keepends=True)
     for n, local in sorted(sites.items(), reverse=True):
-        if not re.fullmatch(r'\s*\w+\s+'+local+r';\s*', lines[n-1]):
+        suffix = r' = 0' if local == 'chain_len' else ''
+        if not re.fullmatch(r'\s*\w+\s+'+local+suffix+r';\s*', lines[n-1]):
             raise ValueError(f'unexpected declaration in {path} at {n}')
         lines.insert(n, f'#if defined(ARM64_BOARD_CONFIG_SWEET) && RELEASE\n#pragma unused({local})\n#endif\n')
     f.write_text(''.join(lines))
+sky = 'iokit/bsddev/skywalk/IOSkywalkSupport.cpp'
+for line in ('kr = mapOverwrite(addr, fRegion->getSegmentSize(), prot);',
+             'assert(KERN_SUCCESS == kr);',
+             'ret = region->updateMappingsForArena(this, true, (const void *)mapper);',
+             'assert(kIOReturnSuccess == ret);'):
+    if line not in (root/sky).read_text():
+        raise SystemExit('missing Skywalk operation or check')
+print('SWEET release local annotations checked. Skywalk operations and assertions preserved.')
 changed = {defs,config,bsd,init,io,listing,cpu,mono,*release_locals}
 
 # A Qualcomm CPU has no Apple CPMU. Give doconf a board-specific profile

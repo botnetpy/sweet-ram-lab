@@ -11,6 +11,10 @@ The [manual kernel workflow](.github/workflows/kernel.yml) uses standard Intel m
 
 The full build uses Xcode 26.5 on macos-26-intel. Each manual run fetches the 1.18 GB [25F71 KDK image from a third-party mirror](https://github.com/dortania/KdkSupportPkg/releases/tag/25F71). [kdk.sh](board/kdk.sh) requires the pinned SHA-256, Apple's package signature, the [published Apple update CA fingerprint](https://support.apple.com/en-us/102130) and the expected release identity. It expands the package only on the temporary runner. The workflow does not install the KDK, upload its contents or substitute security headers from other releases.
 
+The [verified package scanner](board/inspect_inputs.py) checks two components of the same signed 25F71 installer. Both API headers are in the KDK_SDK component. The CoreEntitlements V2 kernel table header is in the KDK component. The scanner checks the exact package identities, declared destinations and header paths. The runner creates a temporary include tree for these two families only. No Apple headers or object files are published.
+
+The [source interface tests](board/interfaces/) exercise restricted project-owned readers with public AMFI declarations. Their headers are excluded from the kernel. Actual providers, trusted firmware and a hardware security monitor remain necessary.
+
 The board profile omits the optional Apple CPMU telemetry drivers. All security groups retain their upstream values. The overlay also preserves the pointer width in the selector and cache-dispatch paths. A host test exercises the five modified cache callbacks with synthetic values. A hardware callback provider still needs the same 64-bit interface.
 
 ## Board work

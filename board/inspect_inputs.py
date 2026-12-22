@@ -72,11 +72,12 @@ for name in api:
     location = metadata.get('install-location','')
     ident = metadata.get('identifier','')
     print('Package metadata',repr(ident),repr(location))
-    if not ident or metadata.tag != 'pkg-info':
-        raise SystemExit('unidentified package')
-    for other in re.findall(r'KDK_[^/]*?\.kdk',location+'/'+str(rel)):
-        if other != 'KDK_26.5_25F71.kdk':
-            raise SystemExit('mismatched kit version')
+    component = 'KDK' if name == api[2] else 'KDK_SDK'
+    expected = ('System/Library/KernelSupport' if component == 'KDK' else platform)
+    if (metadata.tag != 'pkg-info' or ident != 'com.apple.pkg.'+component+'.25F71' or
+            location.rstrip('/') != '/Library/Developer/KDKs/KDK_26.5_25F71.kdk' or
+            rel != Path(component+'.pkg')/'Payload'/expected/name):
+        raise SystemExit('unexpected 25F71 component identity or include path')
     folder = header.parents[len(Path(name).parts)-1]
     if not folder.is_relative_to(payload) or folder/name != header or not header.stat().st_size:
         raise SystemExit('unexpected include path')

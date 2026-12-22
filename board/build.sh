@@ -52,17 +52,22 @@ trial() {
     if test "$name" = kernel; then
         grep -m 1 'warning: .*reserved.*identifier' "$out/$name.log" | cut -c1-360 || true
         echo 'Compilation progress'
-        for src in monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init; do
-            if find xnu/BUILD -name "$src.o" -type f -print | grep -qi sweet; then
-                echo "SWEET object observed $src.o"
-            fi
-        done
         python3 - <<'PY'
 from pathlib import Path
+import subprocess
+files = [p for p in Path('xnu/BUILD').rglob('*') if 'SWEET' in str(p) and p.is_file()]
+wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init IOKitBSDInit vfs_cache IOSkywalkSupport'.split())
+for obj in files:
+    if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
+        continue
+    print("SWEET object observed",obj.name)
+    if obj.stem=='IOKitBSDInit':
+        syms = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
+        print('Compiled IOKitBSDInit references AMFI', '_amfi' in syms)
 names = ['TrustCache/API.h','CoreEntitlements/V2/API.h','CoreEntitlements/V2/Kernel.h']
 seen = {name:0 for name in names}
-for f in Path('xnu/BUILD').rglob('*.d*'):
-    if 'SWEET' not in str(f) or not f.name.endswith(('.d','.d.tmp')) or not f.is_file():
+for f in files:
+    if f.suffix not in ('.d','.cpd','.dep','.dtmp','.cdep') and not f.name.endswith('.d.tmp'):
         continue
     data = f.read_bytes()
     for name in names:
