@@ -36,6 +36,7 @@ int sweet_monitor_layout_ok(const struct sweet_monitor_map *m)
         m->root.end - m->root.start == ROOT_BYTES;
 }
 
+#ifndef SWEET_LAYOUT_ONLY
 static enum sweet_monitor_status transact(struct sweet_monitor *s,
                                            enum sweet_monitor_op op)
 {
@@ -85,3 +86,4 @@ enum sweet_monitor_status sweet_monitor_recheck(struct sweet_monitor *s)
         return SWEET_MONITOR_BAD_STATE;
     return transact(s, SWEET_READ_LOCK);
 }
+#endif

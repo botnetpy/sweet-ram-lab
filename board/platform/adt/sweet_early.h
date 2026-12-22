@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <pexpert/arm64/boot.h>
 #include "sweet_adt.h"
+#include "ram_guard.h"
 
 /* Use before handing the tree to PE. Compare the proposed mapping against
  * the observed incoming argument address without dereferencing the tree.
@@ -14,6 +15,7 @@ sweet_early_layout_ok(const boot_args *b, uint64_t args_va)
     const uint64_t block = UINT64_C(1) << 25;
     const uint64_t suffix = (UINT64_C(16) << 20) + 2 * page;
     if (!b || b->Revision != kBootArgsRevision2 || b->Version != kBootArgsVersion2 ||
+        !lab_xnu_cmd(b->CommandLine, sizeof(b->CommandLine)) ||
         b->machineType || b->bootFlags || !b->physBase || !b->virtBase ||
         ((b->physBase | b->virtBase) & (block - 1)) ||
         b->memSize != b->memSizeActual || b->memSize <= suffix ||

@@ -20,6 +20,7 @@ exercise trust "$p"/trust/{sweet_tc,test_tc}.c
 exercise entitlements "$p"/entitlements/{sweet_entitlements,test_entitlements}.c
 exercise monitor "$p"/{sweet_monitor,test_monitor}.c
 exercise geometry -I xnu/pexpert -DARM64_BOARD_CONFIG_SWEET "$p"/adt/{sweet_adt,test_adt}.c
+bash board/monitor/check.sh
 
 # Compile only production units. Apple KDK contents and test harnesses are
 # deliberately excluded. Check that the compiler selected authenticated calls.

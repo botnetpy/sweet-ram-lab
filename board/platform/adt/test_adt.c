@@ -229,13 +229,21 @@ int main(void)
     for (size_t i = 0; i < off; ++i) pages->tree[i] = bytes[i];
     for (unsigned i = 0; i < 8; ++i) pages->tree[ram+i] = (unsigned char)(disk >> (8u*i));
     pages->b = (boot_args){
-        .Revision=2, .Version=2, .physBase=BANK, .virtBase=base,
+        .Revision=2, .Version=2, .physBase=BANK, .virtBase=base, .CommandLine="rd=md0",
         .memSize=0x10000000, .memSizeActual=0x10000000,
         .topOfKernelData=BANK+(page_va-base)+32768,
         .deviceTreeP=pages->tree, .deviceTreeLength=(uint32_t)off
     };
     CHECK(sweet_early_tree_ok(&pages->b,args_va));
     CHECK(!sweet_early_tree_ok(&pages->b,args_va-16384));
+    pages->b.CommandLine[5]='1';
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    pages->b.CommandLine[5]='0';
+    pages->b.CommandLine[1023]='x';
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    pages->b.CommandLine[1023]=0;
+    CHECK(sweet_early_tree_ok(&pages->b,args_va));
+    puts("Early RAM selector and complete padding checked before PE.");
     for (unsigned i = 0; i < 256; ++i) CHECK(pages->tree[seed+i] == i);
     pages->tree[seed-36] ^= 1;
     CHECK(!sweet_early_tree_ok(&pages->b,args_va));
