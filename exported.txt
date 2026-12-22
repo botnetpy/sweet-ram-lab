@@ -1,0 +1,8 @@
+_sweet_log_append
+_sweet_log_copy
+_sweet_log_position
+_sweet_log_sync
+_sweet_ufs_flush_final
+_sweet_ufs_part_size
+_sweet_ufs_read_part
+_sweet_ufs_rootdev
