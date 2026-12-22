@@ -1,8 +1,12 @@
 # SWEET RAM-root lab
 
+The active [iOS 16 experiment](ios16/README.md) targets plain ARM64 and XNU 8796.141.3. Its [manual workflow](.github/workflows/ios16.yml) uses only public sources and preinstalled tools. The diagnostic requires a single read-only RAM disk. There is no phone image or deployment step.
+
+## Earlier XNU 12377 experiment
+
 Experimental SM7150 support for [Apple XNU 12377.121.6](https://github.com/apple-oss-distributions/xnu/tree/ac9718fb1af618d5ce8678d0dc6e8a58f252216f). This repository contains original sources and runner instructions. **No bootable kernel, firmware, signed root volume or phone deployment is supplied.**
 
-## What the two jobs mean
+### What the two XNU 12377 jobs mean
 
 The [manual kernel workflow](.github/workflows/kernel.yml) uses standard Intel macOS runners in this public repository. The workflow has read-only repository access. There are no artifact uploads or signing credentials.
 

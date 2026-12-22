@@ -21,6 +21,13 @@ run_host() {
 run_host policy -DSWEET_LAB_SDK test.c ram_only_backend.c
 run_host storage board/test_storage.c
 run_host root_policy ios16/test_policy.c
+run_host panel ios16/panel.c ios16/test_panel.c
+xcrun clang "${flags[@]}" "${arm[@]}" -c ios16/panel.c -o "$out/panel.o"
+xcrun nm -uj "$out/panel.o" > "$out/panel.imports"
+if grep -Ev '^(___stack_chk_guard|___stack_chk_fail|_bzero|_memset)$' "$out/panel.imports"; then
+    echo 'Unexpected viewport dependency' >&2
+    exit 1
+fi
 xcrun clang++ -std=c++17 -Wall -Wextra -Werror "${host[@]}" -I . -I xnu/pexpert \
     -DSWEET_XNU_8796 -DARM64_BOARD_CONFIG_SWEET board/test_root.cpp -o "$out/registry"
 "$out/registry" | tee -a "$GITHUB_STEP_SUMMARY"

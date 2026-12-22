@@ -1,0 +1,41 @@
+name: SWEET native ARM64 models
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  models:
+    name: Portrait, RAM and timer tests on Apple silicon
+    if: github.event.repository.visibility == 'public' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Check out lab sources
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Exercise the pure C models on ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          out=$(mktemp -d "$RUNNER_TEMP/sweet-models.XXXXXX")
+          xcodebuild -version
+          test_model() {
+              local name=$1
+              shift
+              xcrun clang -std=c11 -O1 -Wall -Wextra -Werror -Wmissing-prototypes \
+                  -DSWEET_XNU_8796 -I . -I board/boot -I board/irq \
+                  -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \
+                  "$@" -o "$out/$name"
+              xcrun lipo "$out/$name" -verify_arch arm64
+              "$out/$name"
+              echo "SWEET16 native ARM64 model passed $name"
+          }
+          test_model viewport ios16/{panel,test_panel}.c
+          test_model root ios16/test_policy.c
+          test_model memory board/boot/{sweet_boot,test_boot}.c
+          test_model irq board/irq/{sweet_irq,test_irq}.c
+          test_model cpu board/loader/{facts,test_facts}.c
+          test_model storage board/test_storage.c
+          echo 'SWEET16 synthetic inputs only. No kernel or phone operations.'
