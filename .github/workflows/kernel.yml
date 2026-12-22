@@ -32,8 +32,8 @@ jobs:
   kernel:
     name: RELEASE ARM64 SWEET
     if: github.event.repository.visibility == 'public' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+    runs-on: macos-26-intel
+    timeout-minutes: 28
     steps:
       - name: Check out lab sources
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -63,5 +63,9 @@ jobs:
           path: dispatch
       - name: Stage board on pinned XNU
         run: python3 board/stage.py
+      - name: Verify and inspect temporary Apple KDK 26.5 build 25F71
+        env:
+          KIT_RUNNER: ${{ runner.environment }}
+        run: bash board/kdk.sh
       - name: Build dependencies and kernel
         run: bash board/build.sh

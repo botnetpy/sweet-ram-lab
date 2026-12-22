@@ -1,0 +1,81 @@
+#!/bin/bash
+# Exactly one pinned binary, on the ephemeral public macOS runner only.
+# Do not install or execute anything from the image. No uploads or caches.
+set -euo pipefail
+export LC_ALL=C
+test "$GITHUB_ACTIONS" = true && test "$RUNNER_OS" = macOS || exit 1
+test "$GITHUB_REPOSITORY" = botnetpy/sweet-ram-lab
+test "$KIT_RUNNER" = github-hosted
+work=$(mktemp -d "$RUNNER_TEMP/kit.XXXXXX")
+dmg="$work/kit.dmg"
+vol="$work/vol"
+mkdir "$vol"
+url=https://github.com/dortania/KdkSupportPkg/releases/download/25F71/Kernel_Debug_Kit_26.5_build_25F71.dmg
+sum=90ed319cd1ba6e23d1eefcee89fa1b10743f4cf60b85208ae52aa9f45543c7aa
+df -h "$work"
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --max-time 360 --retry 2 --max-filesize 1179313408 --output "$dmg" "$url"
+test "$(stat -f %z "$dmg")" = 1179313408
+printf '%s  %s\n' "$sum" "$dmg" | shasum -a 256 -c -
+echo "Verified pinned image SHA-256 $sum"
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$vol" "$dmg" </dev/null
+trap 'hdiutil detach "$vol"' EXIT
+shopt -s nullglob
+packages=("$vol"/*.pkg)
+if test "${#packages[@]}" -ne 1; then echo 'Expected one Apple installer package'; exit 1; fi
+pkg=${packages[0]}
+test -f "$pkg" && test ! -L "$pkg" || exit 1
+pkgutil --check-signature "$pkg" | tee "$work/signature"
+python3 - "$work/signature" <<'PY'
+from pathlib import Path
+import re, sys
+report = Path(sys.argv[1]).read_text()
+certs = re.findall(r'^\s*\d+\.\s+([^\n]+)', report, re.M)
+if len(certs) < 3 or not re.search(r'Status: signed by .*trusted by (?:macOS|Mac OS X)',report):
+    raise SystemExit("Untrusted package")
+if not certs[-1].startswith("Apple Root CA"):
+    raise SystemExit("Unexpected signing root")
+update = certs[1] == 'Apple Software Update Certification Authority' and certs[0] in (
+    'Software Update', 'Apple Software Update', 'Apple Inc.', 'Apple Software Update Signing')
+developer = (certs[1] == "Developer ID Certification Authority" and certs[0] in (
+    'Developer ID Installer: Apple Inc. (K36BKF7T3D)',
+    'Developer ID Installer: Apple Inc. - System Software (K36BKF7T3D)'))
+if not (update or developer):
+    raise SystemExit("Unrecognized Apple installer signer, stopping before expansion")
+print("Verified Apple installer signer")
+PY
+pkgutil --expand-full "$pkg" "$work/expanded"
+hdiutil detach "$vol"
+trap - EXIT
+python3 - "$work/expanded" <<'PY'
+from pathlib import Path
+import os, sys
+root = Path(sys.argv[1]).resolve()
+kits = [p for p in root.rglob("KDK_26.5_25F71.kdk") if p.is_dir() and not p.is_symlink()]
+if len(kits) != 1:
+    print("Kit names", [p.name for p in root.rglob("*.kdk")][:10])
+    print("Support locations", [str(p.relative_to(root)) for p in root.rglob("KernelSupport")][:5])
+    raise SystemExit("Expected macOS 26.5 build 25F71 payload")
+kit = kits[0].resolve()
+kit.relative_to(root)
+if any(c.isspace() for c in str(kit)):
+    raise SystemExit("KDK path incompatible with XNU make")
+support = kit/"System/Library/KernelSupport"
+headers = list(kit.rglob("TrustCache/API.h"))
+print("Apple KDK 26.5 (25F71) expanded in temporary storage")
+print("TrustCache headers", [str(p.relative_to(kit)) for p in headers])
+for name in ("CoreEntitlements/V2/API.h", "CoreEntitlements/V2/Kernel.h"):
+    print(name, "present", any(p.is_file() for p in kit.rglob(name)))
+print("KernelSupport present", support.is_dir())
+print("RELEASE platform archives", sorted(p.name for p in support.glob('lib*.os.RELEASE.a')))
+print("SWEET support archive present", (support/'libSWEET.os.RELEASE.a').is_file())
+if len(headers) == 1:
+    api = headers[0].resolve()
+    api.relative_to(kit)
+    if not api.is_file(): raise SystemExit("Bad TrustCache header")
+    with open(os.environ['GITHUB_ENV'], 'a') as e:
+        print("SWEET_TC_INCLUDE="+str(api.parent.parent),file=e)
+with open(os.environ['GITHUB_ENV'], 'a') as e:
+    print("SWEET_KDK="+str(kit),file=e)
+PY
+df -h "$work"

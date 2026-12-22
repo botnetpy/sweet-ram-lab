@@ -133,7 +133,27 @@ for src in [Path('binding.c'), board/'handoff.c', board/'boot/sweet_boot.c',
     with (root/listing).open('a') as f:
         f.write('\n'+target.relative_to(root).as_posix()+' standard\n')
 
-changed = {defs,config,bsd,init,io,listing,cpu}
+mono = 'bsd/dev/monotonic.c'
+selector = '\tswitch ((enum mt_sysctl)arg1) {'
+insert(mono, selector, '#if defined(ARM64_BOARD_CONFIG_SWEET)\n\tswitch ((uintptr_t)arg1) {\n#else\n', before=True)
+insert(mono, selector, '\n#endif')
+
+# These locals are assigned by live operations and consumed only by
+# particular debugging configurations. Preserve assignments and checks.
+release_locals = {
+    'iokit/Kernel/IOUserServer.cpp': {3255:'msgid',3560:'machid',4926:'ret',6598:'ret'},
+    'osfmk/UserNotification/KUNCUserNotifications.c': {82:'kr'},
+    'osfmk/kdp/kdp.c': {n:'cnt' for n in (444,478,512,934,976)}
+}
+for path, sites in release_locals.items():
+    f = root/path
+    lines = f.read_text().splitlines(keepends=True)
+    for n, local in sorted(sites.items(), reverse=True):
+        if not re.fullmatch(r'\s*\w+\s+'+local+r';\s*', lines[n-1]):
+            raise ValueError(f'unexpected declaration in {path} at {n}')
+        lines.insert(n, f'#if defined(ARM64_BOARD_CONFIG_SWEET) && RELEASE\n#pragma unused({local})\n#endif\n')
+    f.write_text(''.join(lines))
+changed = {defs,config,bsd,init,io,listing,cpu,mono,*release_locals}
 changed |= restrict_storage(root,insert)
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')

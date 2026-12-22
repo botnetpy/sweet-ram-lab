@@ -3,8 +3,9 @@
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true
 test "$(uname -m)" = x86_64
-export DEVELOPER_DIR=/Applications/Xcode_26.1.1.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode_26.5.app/Contents/Developer
 xcodebuild -version
+test "$(xcrun --sdk macosx --show-sdk-version)" = 26.5
 out=$(mktemp -d "$RUNNER_TEMP/xnu.XXXXXX")
 sdk="$out/overlay"
 mkdir "$sdk"
@@ -12,11 +13,9 @@ for arch in arm64 arm64e; do
     echo "Compiler profile $arch"
     xcrun clang -arch "$arch" -march=armv8.2-a -dM -E -x c /dev/null | grep -E 'arm64|PAUTH|PAC_|__ARM_FEATURE_BTI' || true
 done
-kdk_args=()
-for k in /Library/Developer/KDKs/KDK_26.5_*.kdk; do
-    if test -d "$k"; then kdk_args=("KDKROOT=$k"); break; fi
-done
-if test ${#kdk_args[@]} -eq 0; then echo 'No matching KDK on runner'; fi
+k="${SWEET_KDK:?missing verified Apple build inputs}"
+test -d "$k" && test "$(basename "$k")" = KDK_26.5_25F71.kdk || exit 1
+kdk_args=("KDKROOT=$k")
 if test ! -f "${k:-}/System/Library/KernelSupport/libSWEET.os.RELEASE.a"; then
     echo 'No SWEET kernel support library on runner'
 fi
@@ -45,7 +44,7 @@ trial() {
 export PLATFORMPATH="$(xcrun -sdk macosx -show-sdk-platform-path)"
 export PLATFORM=MacOSX
 export SDKVERSION="$(xcrun -sdk macosx -show-sdk-version)"
-# Darwin version for the pinned 26.5 release, not the host SDK version.
+# Darwin version for the pinned 26.5 release.
 export RC_DARWIN_KERNEL_VERSION=25.5.0
 export RC_ProjectNameAndSourceVersion=xnu-12377.121.6
 export SWEET_OVERLAY="$sdk" SWEET_XNU="$PWD/xnu"
@@ -104,7 +103,11 @@ for prefix in "$sdk" "$(xcrun -sdk macosx -show-sdk-path)" "$k"; do
         if test -d "$d"; then sdk_lib="$sdk_lib -L$d"; fi
     done
 done
-trial kernel make -C xnu -j4 "${makeflags[@]}" ${kdk_args[@]+"${kdk_args[@]}"} \
+if test -n "${SWEET_TC_INCLUDE:-}"; then
+    test -f "$SWEET_TC_INCLUDE/TrustCache/API.h"
+    sdk_inc="$sdk_inc -I$SWEET_TC_INCLUDE"
+fi
+trial kernel make -C xnu -j4 "${makeflags[@]}" "${kdk_args[@]}" \
     "INCFLAGS_SDK=$sdk_inc" "INCFLAGS_PLATFORM=$platform_inc" "LDFLAGS_KERNEL_SDK=$sdk_lib" \
     TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
 test "$deps" -eq 0
