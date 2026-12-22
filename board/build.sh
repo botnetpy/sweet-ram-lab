@@ -26,6 +26,14 @@ done
 k="${SWEET_KDK:?missing verified Apple build inputs}"
 test -d "$k" && test "$(basename "$k")" = KDK_26.5_25F71.kdk || exit 1
 kdk_args=("KDKROOT=$k")
+signed="${SWEET_SIGNED_APIS:?signed package API inputs missing}"
+test "$signed" = "$(cd "$SWEET_KIT_WORK" && pwd -P)/signed-apis"
+for path in TrustCache/API.h CoreEntitlements/V2/API.h CoreEntitlements/V2/Kernel.h; do
+    test -s "$signed/$path"
+    printf '#if !__has_include(<%s>)\n#error Missing signed header\n#endif\n' "$path" |
+        xcrun clang -target arm64e-apple-macos26.5 -nostdinc -I"$signed" -E -x c - >/dev/null
+    echo "ARM64e preprocessor resolved $path from verified package"
+done
 if test ! -f "${k:-}/System/Library/KernelSupport/libSWEET.os.RELEASE.a"; then
     echo 'Apple KDK lacks a SWEET library. Using the separately built partial archive.'
 fi
@@ -44,11 +52,25 @@ trial() {
     if test "$name" = kernel; then
         grep -m 1 'warning: .*reserved.*identifier' "$out/$name.log" | cut -c1-360 || true
         echo 'Compilation progress'
-        for src in monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff; do
+        for src in monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init; do
             if find xnu/BUILD -name "$src.o" -type f -print | grep -qi sweet; then
                 echo "SWEET object observed $src.o"
             fi
         done
+        python3 - <<'PY'
+from pathlib import Path
+names = ['TrustCache/API.h','CoreEntitlements/V2/API.h','CoreEntitlements/V2/Kernel.h']
+seen = {name:0 for name in names}
+for f in Path('xnu/BUILD').rglob('*.d*'):
+    if 'SWEET' not in str(f) or not f.name.endswith(('.d','.d.tmp')) or not f.is_file():
+        continue
+    data = f.read_bytes()
+    for name in names:
+        if name.encode() in data:
+            seen[name] += 1
+for name,count in seen.items():
+    print('SWEET dependency files',name,count)
+PY
         find xnu/BUILD -path '*SWEET*' -type f \( -name 'config*.h' -o -name '*.cflags' -o -name '.CFLAGS' \) \
             -exec grep -Eoh 'CONFIG_(PMAP_PPL|KERNEL_INTEGRITY|SECURE_BSD_ROOT|CPU_COUNTERS|SPTM)(=[[:digit:]]+)?' {} + | sort -u || true
         grep -E '(^|[[:space:]])(CC|CXX|C\+\+|AS|LD|MIG|IIG|COMPILE) ' "$out/$name.log" | tail -12 | cut -c1-180 || true
@@ -101,7 +123,7 @@ else
 fi
 echo 'make TARGET_CONFIGS="RELEASE ARM64 SWEET" install_kernels'
 # Preserve order and warnings. Advertise only real directories to clang.
-sdk_inc= platform_inc= sdk_lib=
+sdk_inc="-I$signed" platform_inc= sdk_lib=
 for prefix in "$sdk" "$(xcrun -sdk macosx -show-sdk-path)" "$k"; do
     if ! test -d "$prefix"; then continue; fi
     fw="$prefix/System/Library/Frameworks/Kernel.framework/Versions/A"
@@ -120,14 +142,6 @@ for prefix in "$sdk" "$(xcrun -sdk macosx -show-sdk-path)" "$k"; do
         if test -d "$d"; then sdk_lib="$sdk_lib -L$d"; fi
     done
 done
-if test -n "${SWEET_TC_INCLUDE:-}"; then
-    test -f "$SWEET_TC_INCLUDE/TrustCache/API.h"
-    sdk_inc="$sdk_inc -I$SWEET_TC_INCLUDE"
-fi
-if test -n "${SWEET_CE_INCLUDE:-}"; then
-    test -f "$SWEET_CE_INCLUDE/CoreEntitlements/V2/API.h"
-    sdk_inc="$sdk_inc -I$SWEET_CE_INCLUDE"
-fi
 case "$sdk_inc $platform_inc" in
     *board/interfaces*) echo 'Refusing source-test include paths' >&2; exit 1 ;;
 esac

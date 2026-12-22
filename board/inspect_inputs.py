@@ -2,6 +2,7 @@
 import os
 import re
 from pathlib import Path
+from xml.etree import ElementTree
 
 if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_OS') != 'macOS':
     raise SystemExit('temporary macOS runner only')
@@ -49,21 +50,57 @@ scan = inventory(root, root, 'all-package-payloads')
 print('KDK logical platform directory', (kit/platform).is_dir())
 for name in api:
     print('KDK direct platform path', name, bool(bounded(kit/platform/name, root)))
-for name, env in zip(api[:2], ('SWEET_TC_INCLUDE', 'SWEET_CE_INCLUDE')):
+# The signed installer can install multiple component payloads into the
+# same virtual KDK. Resolve by physical containment rather than assuming
+# that all files share a parent with the kernel images.
+selected = base / 'signed-apis'
+selected.mkdir()
+for name in api:
     hits = scan[name]
     if len(hits) != 1:
-        continue
+        raise SystemExit('missing or ambiguous signed input: '+name)
     header = next(iter(hits))
-    # Only consume a fully contained header at its exact include path.
+    rel = header.relative_to(root)
+    print('Signed package member', str(rel))
+    payload = next((p for p in header.parents if p.name == 'Payload' and p.is_relative_to(root)),None)
+    if not payload:
+        raise SystemExit('unexpected component path')
+    manifest = bounded(payload.parent / 'PackageInfo', root)
+    if not manifest or manifest.parent != payload.parent:
+        raise SystemExit('missing signed component metadata')
+    metadata = ElementTree.parse(manifest).getroot()
+    location = metadata.get('install-location','')
+    ident = metadata.get('identifier','')
+    print('Package metadata',repr(ident),repr(location))
+    if not ident or metadata.tag != 'pkg-info':
+        raise SystemExit('unidentified package')
+    for other in re.findall(r'KDK_[^/]*?\.kdk',location+'/'+str(rel)):
+        if other != 'KDK_26.5_25F71.kdk':
+            raise SystemExit('mismatched kit version')
     folder = header.parents[len(Path(name).parts)-1]
-    if not header.is_relative_to(kit) or folder / name != header:
-        print('Additional payload needs manual provenance review', name)
-        continue
-    if not re.fullmatch(r'[/A-Za-z0-9._-]+', str(folder)):
-        raise SystemExit('unsupported KDK include path')
-    with open(os.environ['GITHUB_ENV'],'a') as f:
-        print(env + '=' + str(folder), file=f)
+    if not folder.is_relative_to(payload) or folder/name != header or not header.stat().st_size:
+        raise SystemExit('unexpected include path')
+    # Expose only the two named families, leaving all Apple files intact.
+    family = name.split('/')[0]
+    source = folder / family
+    for item in source.rglob('*.h'):
+        real = bounded(item,root)
+        if real is None or not real.is_relative_to(payload) or real != item:
+            raise SystemExit('unexpected header redirection')
+        target = selected / item.relative_to(folder)
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if target.is_symlink():
+            if target.resolve(strict=True) != real:
+                raise SystemExit('conflicting headers in signed packages')
+        else:
+            target.symlink_to(real)
+    if (selected/name).resolve(strict=True) != header:
+        raise SystemExit('API identity check failed')
     print('Selected signed KDK include', name)
+if not re.fullmatch(r'[/A-Za-z0-9._-]+',str(selected)):
+    raise SystemExit('unsupported temporary folder name')
+with open(os.environ['GITHUB_ENV'],'a') as f:
+    print('SWEET_SIGNED_APIS='+str(selected),file=f)
 
 # Inspect dependency names as yes/no facts only. Keep the private header on the runner.
 for h in scan[api[2]]:
