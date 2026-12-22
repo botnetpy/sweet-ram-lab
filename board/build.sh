@@ -52,28 +52,49 @@ trial() {
     if test "$name" = kernel; then
         python3 board/diagnostics.py "$out/$name.log"
         echo 'Compilation progress'
-        python3 - <<'PY'
+        SWEET_MAKE_EXIT="$status" python3 - <<'PY'
 from pathlib import Path
+import os
 import subprocess
 files = [p for p in Path('xnu/BUILD').rglob('*') if 'SWEET' in str(p) and p.is_file()]
 print('SWEET object counts', {ext:sum(p.suffix==ext and p.stat().st_size>0 for p in files) for ext in ('.o','.cpo')})
 wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init IOKitBSDInit vfs_cache IOSkywalkSupport'.split())
 wanted.update('IOPolledInterface cpuid machine_routines_common sleh pcb kperfbsd kern_descrip systrace kern_sysctl kern_mib thread_call unix_signal frag6 necp trie_utility model_dep callstack OSNumber classq_fq_codel tcp_prague'.split())
 wanted.update('pe_serial status vm_shared_region vm_shared_region_pager sysctl'.split())
-wanted.update('sweet_gate sweet_policy machine_routines'.split())
+required = {
+    'cpu': {'_sweet_gate_entry'},
+    'machine_routines': {'_sweet_gate_lock'},
+    'handoff': {'_sweet_gate_root'},
+    'sweet_gate': {'_sweet_vendor_boot_plan','_sweet_vendor_request',
+                   '_sweet_vendor_read_protected','_sweet_seal_evidence','_sweet_seal_same'},
+    'start': {'_sweet_vendor_pac_bootstrap','_sweet_vendor_pac_reject'},
+    'cswitch': {'_sweet_vendor_pac_switch','_sweet_vendor_pac_reject'},
+    'machine_routines_asm': {'_sweet_vendor_pac_enable_jop','_sweet_vendor_pac_disable_jop'},
+    'status': {'_pmap_auth_user_ptr','_pmap_sign_user_ptr'},
+    'sysctl': {'_ml_task_get_disable_user_jop'},
+    'vm_shared_region': {'_pmap_sign_user_ptr'},
+    'vm_shared_region_pager': {'_ml_default_jop_pid'},
+}
+wanted.update(required)
+wanted.add('sweet_policy')
+confirmed = set()
 gate_objects = []
 for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
     print("SWEET object observed",obj.name)
-    if obj.stem in ('sweet_gate', 'sweet_policy', 'handoff', 'machine_routines'):
+    if obj.stem in required or obj.stem == 'sweet_policy':
         imports = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
         observed = sorted(set(name for name in imports if name.startswith('_sweet_')))
         if observed:
             print('SWEET monitor imports',obj.name,' '.join(observed))
-        if obj.stem == 'sweet_gate' and not all(s in observed for s in
-                ('_sweet_vendor_boot_plan', '_sweet_vendor_read_protected', '_sweet_seal_evidence')):
-            raise SystemExit('Missing authenticated hardware dependency')
+        if obj.stem in required:
+            missing = required[obj.stem].difference(imports)
+            if missing:
+                print('SWEET missing imports',obj.name,*sorted(missing))
+            else:
+                confirmed.add(obj.stem)
+                print('SWEET verified imports',obj.name,*sorted(required[obj.stem]))
         if obj.stem == 'sweet_gate':
             gate_objects.append(str(obj))
     if obj.stem=='arm_init':
@@ -112,6 +133,12 @@ if not gate_objects:
     raise SystemExit('Missing SWEET verifier object')
 subprocess.run(['python3','board/monitor/check_pin.py',*gate_objects],check=True)
 print('SWEET kernel pin verified in __DATA,__const')
+if set(required) != confirmed:
+    print('SWEET unconfirmed objects',*sorted(set(required)-confirmed))
+    if not int(os.environ['SWEET_MAKE_EXIT']):
+        raise SystemExit('Required protected interfaces missing from build')
+else:
+    print('SWEET verified five previously blocked objects and six protection dependencies')
 PY
         find xnu/BUILD -path '*SWEET*' -type f \( -name 'config*.h' -o -name '*.cflags' -o -name '.CFLAGS' \) \
             -exec grep -Eoh 'CONFIG_(PMAP_PPL|KERNEL_INTEGRITY|SECURE_BSD_ROOT|CPU_COUNTERS|SPTM)(=[[:digit:]]+)?' {} + | sort -u || true

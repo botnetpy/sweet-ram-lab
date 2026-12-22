@@ -1,4 +1,4 @@
-"""Additional authenticated readback. Keep all upstream protection requirements."""
+"""Require SWEET monitor transactions and authenticated hardware readback."""
 from pathlib import Path
 import shutil
 
@@ -18,29 +18,38 @@ def attach(root, dest, listing, insert):
     cpu = 'osfmk/arm64/cpu.c'
     machine = 'osfmk/arm64/machine_routines.c'
     header = '''#if defined(ARM64_BOARD_CONFIG_SWEET)
-#ifdef NO_MONITOR
-#error SWEET cannot omit the hardware monitor
+#if defined(NO_MONITOR) || defined(MONITOR)
+#error SWEET requires its own authenticated monitor transport
+#endif
+#if !CONFIG_KERNEL_INTEGRITY
+#error SWEET requires kernel integrity
 #endif
 #include "../../pexpert/arm/sweet/gate.h"
 #endif
 '''
     insert(cpu, '#include <pexpert/arm64/board_config.h>\n', header)
     insert(machine, '#include <arm64/machine_machdep.h>\n', header)
-    # Do not replace the MONITOR API, its explicit error, or any calls.
+    # The Apple monitor commands are not a Qualcomm firmware ABI. Keep the
+    # entire original branch, including the unsupported-target diagnostic.
     original = (root/cpu).read_text()
     if original.count('#error MONITOR undefined') != 1:
         raise ValueError('unexpected upstream monitor guard')
     install = next(line+'\n' for line in original.splitlines()
                    if 'monitor_call(MONITOR_SET_ENTRY' in line and '&LowResetVectorBase' in line)
-    insert(cpu, install, '''#if defined(ARM64_BOARD_CONFIG_SWEET)
+    apple = '#ifdef MONITOR\n' + install
+    end = '#endif /* MONITOR */\n'
+    insert(cpu, apple, '''#if defined(ARM64_BOARD_CONFIG_SWEET)
 		if (!sweet_gate_entry((uint64_t)ml_static_vtop((vm_offset_t)&LowResetVectorBase))) {
 			panic("SWEET reset entry lacks authenticated confirmation");
 		}
-#endif
-''')
+#else
+''', before=True)
+    insert(cpu, end, '#endif /* ARM64_BOARD_CONFIG_SWEET */\n')
     early = (root/cpu).read_text()
-    if not (early.index('monitor_call(MONITOR_SET_ENTRY') < early.index('!sweet_gate_entry(')
-            < early.index('#error MONITOR undefined')):
+    preserved = original[original.index(apple):original.index(end)+len(end)]
+    if ('#else\n'+preserved+'#endif /* ARM64_BOARD_CONFIG_SWEET */\n' not in early or
+            not (early.index('cpu_machine_idle_init(boolean_t from_boot)') <
+                 early.index('!sweet_gate_entry(') < early.index(apple))):
         raise ValueError('reset order')
     lock = '#endif /* CONFIG_KERNEL_INTEGRITY */\n\n\n\t/**\n\t * For platforms that use SEP-backed hibernation'
     insert(machine, lock, '''#if defined(ARM64_BOARD_CONFIG_SWEET)
@@ -61,7 +70,10 @@ def attach(root, dest, listing, insert):
                          span.reserved_start, span.reserved_end)) return 0;
 ''', before=True)
     boot = (root/'osfmk/kern/startup.c').read_text()
-    if boot.index('machine_lockdown();') >= boot.index('bsd_init();'):
+    init = (root/'osfmk/arm/arm_init.c').read_text()
+    if (init.count('cpu_machine_idle_init(TRUE);') != 1 or
+            init.index('cpu_machine_idle_init(TRUE);') >= init.index('machine_startup(args);') or
+            boot.index('machine_lockdown();') >= boot.index('bsd_init();')):
         raise ValueError('startup order changed')
-    print('Additional reset, lockdown and RAM range checks staged. Upstream monitor error retained.')
+    print('SWEET reset, lockdown and RAM monitor requests staged. Original Apple branch preserved.')
     return {cpu, machine}

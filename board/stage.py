@@ -7,6 +7,7 @@ import shutil
 from storage import restrict_storage
 from sweet_arithmetic import apply_arithmetic
 from sweet_cpu import apply_cpu
+from protected_cpu import require_protected_cpu
 from sweet_selectors import apply_selectors
 from sweet_width import apply_width
 from monitor.attach import attach
@@ -45,7 +46,7 @@ endif
 
 ''', before=True)
 vm_flags, = re.findall(r'^MACHINE_FLAGS_ARM64_VMAPPLE = .+$', (root/defs).read_text(), re.M)
-insert(defs, vm_flags, '\nMACHINE_FLAGS_ARM64_SWEET = -DARM64_BOARD_CONFIG_SWEET -march=armv8.2-a')
+insert(defs, vm_flags, '\nMACHINE_FLAGS_ARM64_SWEET = -DARM64_BOARD_CONFIG_SWEET -DSWEET_REQUIRES_PAC=1 -march=armv8.2-a+pauth')
 # Resolve the actual experimental board archive only for the new machine.
 # The signed KDK and existing machine rules are never overwritten.
 apple_link, = re.findall(r'^ +LDFLAGS_KERNEL_ONLY \+= -rdynamic -Wl,-force_load,\$\(KDKROOT\)/System/Library/KernelSupport/lib.*$', (root/defs).read_text(), re.M)
@@ -269,6 +270,7 @@ subprocess.run([out],check=True)
 print("Cache callback model passed five 64-bit address and pointer checks")
 changed |= restrict_storage(root,insert)
 changed |= apply_cpu(root,insert)
+changed |= require_protected_cpu(root,insert)
 changed |= apply_arithmetic(root,insert)
 changed |= apply_width(root,insert)
 changed |= apply_selectors(root,insert)

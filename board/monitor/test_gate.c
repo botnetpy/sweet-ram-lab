@@ -17,13 +17,15 @@ static const struct sweet_seal_plan plan = {
     },
     .rodata={B+0x200000,B+0x300000}
 };
-static unsigned fault, reads, plans;
+static unsigned fault, reads, requests, plans, bad_order;
 static struct sweet_seal_plan delivered;
 int sweet_vendor_boot_plan(struct sweet_seal_plan *);
+int sweet_vendor_request(enum sweet_monitor_op, const struct sweet_seal_plan *, uint64_t);
 int sweet_vendor_read_protected(uint64_t, struct sweet_seal_proof *);
 
 int sweet_vendor_boot_plan(struct sweet_seal_plan *p)
 {
+    if (plans!=requests || plans!=reads) bad_order=1;
     ++plans;
     if (fault==1) return -1;
     if (fault==2) return 0; /* no data */
@@ -37,11 +39,28 @@ int sweet_vendor_boot_plan(struct sweet_seal_plan *p)
     if (fault==15) delivered.map.pa_bits=36;
     if (fault==16) delivered.map.vectors.end-=4;
     *p=delivered;
+    if (fault==26) (void)sweet_gate_lock();
+    return 0;
+}
+int sweet_vendor_request(enum sweet_monitor_op op,const struct sweet_seal_plan *p,
+                         uint64_t n)
+{
+    const enum sweet_monitor_op expected = n==1 ? SWEET_SET_ENTRY :
+        (n==2 ? SWEET_LOCK : SWEET_READ_LOCK);
+    ++requests;
+    if (requests!=plans || requests!=reads+1 || n!=requests || n>3 ||
+        op!=expected || !sweet_seal_same(&plan,p)) bad_order=1;
+    if (fault==24) return -1;
+    if (fault==25) return 1;
+    if (fault==27) (void)sweet_gate_lock();
+    /* Simulate corruption of the caller's mutable request copy. */
+    if (fault==28) ((struct sweet_seal_plan *)p)->map.boot_epoch++;
     return 0;
 }
 int sweet_vendor_read_protected(uint64_t n,struct sweet_seal_proof *p)
 {
     ++reads;
+    if (reads!=requests || n!=reads) bad_order=1;
     if (fault==3) return -1;
     if (fault==4) return 0; /* empty success */
     p->plan=delivered;
@@ -76,20 +95,21 @@ int main(int argc, char **argv)
     unsigned at=(unsigned)atoi(argv[1]), issue=(unsigned)atoi(argv[2]);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"gate case %u/%u line %d\n",at,issue,__LINE__); return 1; } } while (0)
     for (unsigned n=1; n<at; ++n) CHECK(phase(n,0));
-    CHECK(reads==at-1 && plans==at-1);
+    CHECK(!bad_order && reads==at-1 && requests==at-1 && plans==at-1);
     fault=issue;
     CHECK(phase(at,issue)==(issue==0));
     if (issue>=10 && issue<=16) {
         CHECK(sweet_seal_plan_valid(&delivered));
         CHECK(!sweet_seal_same(&plan,&delivered));
-        CHECK(reads==at-1);
     }
-    if (issue==18 || issue==19) CHECK(plans==at-1 && reads==at-1);
-    if (issue>=20) CHECK(reads==at-1);
-    if (!issue) CHECK(at==3 && reads==3 && plans==3);
-    unsigned old_reads=reads, old_plans=plans;
+    const unsigned use_read = !issue || (issue>=3 && issue<=9) || issue==17;
+    const unsigned send = use_read || issue==24 || issue==25 || issue==27 || issue==28;
+    CHECK(!bad_order && plans==at-1+(issue!=18 && issue!=19));
+    CHECK(requests==at-1+send && reads==at-1+use_read);
+    if (!issue) CHECK(at==3 && reads==3 && requests==3 && plans==3);
+    unsigned old_reads=reads, old_requests=requests, old_plans=plans;
     fault=0;
     for (unsigned n=1; n<=3; ++n) CHECK(!phase(n,0));
-    CHECK(reads==old_reads && plans==old_plans);
+    CHECK(!bad_order && reads==old_reads && requests==old_requests && plans==old_plans);
     return 0;
 }

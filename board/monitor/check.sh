@@ -18,20 +18,20 @@ for pair in service:test_seal gate:test_gate; do
         "$out/host" 3 0
         cases=1
         for at in 1 2 3; do
-            for issue in {1..23}; do
+            for issue in {1..28}; do
                 if (( at == 1 && issue >= 10 && issue <= 16 )); then continue; fi
-                if (( at == 1 && issue > 21 || at == 2 && issue > 19 )); then continue; fi
+                if (( issue <= 23 && (at == 1 && issue > 21 || at == 2 && issue > 19) )); then continue; fi
                 "$out/host" "$at" "$issue"
                 cases=$((cases+1))
             done
         done
-        test "$cases" -eq 57
-        echo "$cases isolated kernel session cases passed, including 14 paired plan changes"
+        test "$cases" -eq 72
+        echo "$cases isolated kernel session cases passed, including 14 paired plan changes and 15 additional transport cases"
     fi
 done
 
 # An authenticated vendor backend is a mandatory link-time dependency.
-# Without it even an ordinary host link must fail on both symbols.
+# Without it even an ordinary host link must fail on all three symbols.
 echo '#include "gate.h"' > "$out/link_check.c"
 echo 'int main(void) { return sweet_gate_lock(); }' >> "$out/link_check.c"
 if xcrun clang "${flags[@]}" "${common[@]}" "$d/gate.c" "$out/link_check.c" \
@@ -41,7 +41,8 @@ if xcrun clang "${flags[@]}" "${common[@]}" "$d/gate.c" "$out/link_check.c" \
 fi
 grep -q '_sweet_vendor_read_protected' "$out/link.log"
 grep -q '_sweet_vendor_boot_plan' "$out/link.log"
-echo 'Negative link test passed. Both vendor interfaces are required.'
+grep -q '_sweet_vendor_request' "$out/link.log"
+echo 'Negative link test passed. All three vendor interfaces are required.'
 
 # The trusted-side modules must be freestanding AArch64 ELF relocatables.
 # Only the pure layout predicate is reused from the older monitor client.
@@ -67,7 +68,9 @@ xcrun clang "${flags[@]}" -I "$out/headers" -target arm64e-apple-macos26.5 -O2 -
     -ftrivial-auto-var-init=zero -c "$d/gate.c" -o "$out/gate.lto.o"
 python3 "$d/check_pin.py" "$out/gate.macho" "$out/gate.lto.o"
 echo 'ARM64e pinned plan is in the XNU late-constant section.'
-for symbol in _sweet_vendor_boot_plan _sweet_vendor_read_protected _sweet_seal_evidence; do
+xcrun nm -uj "$out/gate.lto.o" > "$out/lto-imports"
+for symbol in _sweet_vendor_boot_plan _sweet_vendor_request _sweet_vendor_read_protected _sweet_seal_evidence _sweet_seal_same; do
     grep -Fxq "$symbol" "$out/imports"
+    grep -Fxq "$symbol" "$out/lto-imports"
 done
 echo 'ARM64e verifier retains vendor dependencies. No test provider in target objects.'

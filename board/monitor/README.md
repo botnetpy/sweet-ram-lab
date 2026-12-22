@@ -12,7 +12,7 @@ The [readback verifier](policy.c) checks ranges and exact agreement on the boot 
 
 ## XNU side
 
-[The staging script](attach.py) adds checks after reset-vector registration, during machine lockdown and before RAM-root registration. It preserves the upstream monitor error and protection calls. [The kernel verifier](gate.c) has two strong imports. They require an authenticated boot plan and a protected, fresh readback tied to that plan. The provider must keep replay state independent of the normal-world kernel. Both functions are absent in the release until a real transport is available.
+[The staging script](attach.py) selects the SWEET transaction at boot CPU reset registration, during machine lockdown and before RAM-root registration. Other boards retain their original paths. [The kernel verifier](gate.c) requires three strong imports for an authenticated boot plan, a request and fresh protected readback. Each request follows validation of the plan, phase and applicable physical ranges. A successful transport return alone cannot authorize progress. The provider must keep replay state independent of the normal-world kernel. All three functions require a real transport.
 
 ## Testing
 
@@ -22,4 +22,4 @@ Each kernel test starts a new host process. This includes fourteen cases in whic
 
 [The placement check](check_pin.py) distinguishes native Mach-O from LLVM bitcode. The [release build uses link-time optimization](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/makedefs/MakeInc.def#L1289-L1319). For bitcode the check reads the retained variable and its declared section through Clang. An actual linked kernel would require a separate inspection of the [final segment mapping](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/makedefs/MakeInc.def#L1045-L1061) and runtime protection.
 
-[The runner](check.sh) runs sanitizer tests on synthetic evidence, deliberately checks that a link without both vendor symbols fails, builds three freestanding ARM64 ELF objects and an ARM64e verifier, and inspects the symbols. Synthetic providers are confined to host test files. There is no firmware image, device operation or working reset vector. No component establishes Apple pointer authentication or platform compatibility.
+[The runner](check.sh) runs 72 isolated synthetic sessions under sanitizers, including 15 transport fault cases. It checks that all three vendor imports fail to link without a provider, builds three freestanding ARM64 ELF objects and an ARM64e verifier, and inspects the symbols. Synthetic providers are confined to host test files. There is no firmware image, device operation or working reset vector. No component establishes hardware pointer authentication or platform compatibility.
