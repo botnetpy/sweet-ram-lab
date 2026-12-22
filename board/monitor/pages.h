@@ -14,7 +14,7 @@ extern int sweet_vendor_check_pages(enum sweet_page_op op, uint64_t first,
     uint64_t length, unsigned writable, uint64_t receipt);
 
 static inline int
-sweet_checked_pages(enum sweet_page_op op, uint64_t first, uint64_t length,
+sweet_page_valid(enum sweet_page_op op, uint64_t first, uint64_t length,
                     unsigned writable)
 {
     if (!first || !length || length > UINT64_MAX - first || writable > 1) return 0;
@@ -30,6 +30,14 @@ sweet_checked_pages(enum sweet_page_op op, uint64_t first, uint64_t length,
     default:
         return 0;
     }
+    return 1;
+}
+
+static inline int
+sweet_checked_pages(enum sweet_page_op op, uint64_t first, uint64_t length,
+                    unsigned writable)
+{
+    if (!sweet_page_valid(op, first, length, writable)) return 0;
     uint64_t receipt = 0;
     if (sweet_vendor_change_pages(op, first, length, writable, &receipt) || !receipt)
         return 0;

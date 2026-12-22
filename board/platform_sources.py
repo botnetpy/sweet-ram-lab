@@ -136,4 +136,29 @@ __attribute__((used))
 ''',before=True)
         insert(pmap,marker,'#endif\n')
     print('SWEET requires protected page transactions and verified readback.')
+    # Expose the active XNU code-signing policy and report the actual
+    # guarded-I/O capability. Keep the upstream fatal write path intact.
+    anchor = ('__attribute__((__noreturn__))\nvoid\n'
+              'pmap_iofilter_protected_write(__unused vm_address_t addr, __unused uint64_t value, __unused uint64_t width)\n'
+              '{\n\tpanic("%s called on an unsupported platform.", __FUNCTION__);\n}')
+    insert(pmap,anchor,'''#if defined(ARM64_BOARD_CONFIG_SWEET)
+#if HAS_GUARDED_IO_FILTER
+#error SWEET requires a verified write provider before advertising guarded I/O
+#endif
+int
+pmap_cs_configuration(void)
+{
+    code_signing_config_t active = 0;
+    code_signing_configuration(NULL, &active);
+    return (int)active;
+}
+
+bool
+pmap_has_iofilter_protected_write(void)
+{
+    return false;
+}
+#endif
+
+''',before=True)
     return {listing, start, pmap, data}

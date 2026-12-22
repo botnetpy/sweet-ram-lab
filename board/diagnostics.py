@@ -8,18 +8,29 @@ errors = Counter()
 failed = Counter()
 link_issues = Counter()
 symbols = set()
+consumers = {}
+pending = None
 warnings = Counter()
 unused = set()
 root = str(Path('xnu').resolve()) + '/'
 # No context lines, source dumps or object contents in the job log.
 with open(sys.argv[1],errors='replace') as stream:
     for line in stream:
+        if pending:
+            module = re.search(r'\bin (?:[^ ]*/)?([\w.$-]+\.(?:o|cpo|a))\b',line)
+            if module:
+                consumers.setdefault(pending,set()).add(module[1][:90])
+            elif '-exported_symbol' in line:
+                consumers.setdefault(pending,set()).add('export-list')
+            elif not line.startswith(' '):
+                pending = None
         if re.match(r'^(ld(64)?|libtool): ',line) and 'warning:' not in line:
             message = re.sub(r'/\S+/','',line.strip())[:200]
             link_issues[message] += 1
         match = re.match(r'\s*"(_[A-Za-z0-9_$.]+)", referenced from:',line)
         if match:
             symbols.add(match[1])
+            pending = match[1]
         if 'error:' in line or 'fatal error:' in line:
             line = line.rsplit(root,1)[-1].strip()
             line = re.sub(r'/Users/runner/[^ :]+/', '', line)
@@ -51,3 +62,5 @@ for message,n in link_issues.most_common(20):
 print('Distinct unresolved names reported',len(symbols))
 for name in sorted(symbols,key=lambda name:(not name.startswith('_sweet_'),name))[:300]:
     print('Unresolved symbol',name[:128])
+    if name in consumers:
+        print('SWEET unresolved origin',name[:128],*sorted(consumers[name])[:8])

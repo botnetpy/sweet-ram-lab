@@ -38,6 +38,8 @@ if test ! -f "${k:-}/System/Library/KernelSupport/libSWEET.os.RELEASE.a"; then
     echo 'Apple KDK lacks a SWEET library. Using the separately built partial archive.'
 fi
 
+python3 board/tightbeam.py
+
 trial() {
     local name=$1 status=0
     shift
@@ -51,12 +53,14 @@ trial() {
     fi
     if test "$name" = kernel; then
         python3 board/diagnostics.py "$out/$name.log"
+        python3 board/tightbeam.py xnu/BUILD
         echo 'Compilation progress'
         SWEET_MAKE_EXIT="$status" python3 - <<'PY'
 from pathlib import Path
 import os
 import subprocess
 from board.monitor.check_pin import inspect_pages
+from board.export_view import audit
 files = [p for p in Path('xnu/BUILD').rglob('*') if 'SWEET' in str(p) and p.is_file()]
 print('SWEET object counts', {ext:sum(p.suffix==ext and p.stat().st_size>0 for p in files) for ext in ('.o','.cpo')})
 wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init IOKitBSDInit vfs_cache IOSkywalkSupport'.split())
@@ -64,13 +68,16 @@ wanted.update('IOPolledInterface cpuid machine_routines_common sleh pcb kperfbsd
 wanted.update('pe_serial status vm_shared_region vm_shared_region_pager sysctl'.split())
 required = {
     'cpu': {'_sweet_gate_entry'},
-    'machine_routines': {'_sweet_gate_lock'},
+    'machine_routines': {'_sweet_gate_lock','_sweet_client_activate','_sweet_client_fuse'},
+    'sweet_client': {'_sweet_platform_exchange','_sweet_seal_same','_sweet_seal_evidence',
+                     '_sweet_seal_plan_valid'},
     'handoff': {'_sweet_gate_root'},
     'sweet_gate': {'_sweet_vendor_boot_plan','_sweet_vendor_request',
                    '_sweet_vendor_read_protected','_sweet_seal_evidence','_sweet_seal_same'},
     'start': {'_sweet_vendor_pac_bootstrap','_sweet_vendor_pac_reject',
               '_sweet_vendor_cpu_tunables','_sweet_vendor_cpu_reject'},
-    'pmap': {'_sweet_vendor_dma_bootstrap','_sweet_vendor_change_pages','_sweet_vendor_check_pages'},
+    'pmap': {'_sweet_vendor_dma_bootstrap','_sweet_vendor_change_pages','_sweet_vendor_check_pages',
+             '_code_signing_configuration'},
     'cswitch': {'_sweet_vendor_pac_switch','_sweet_vendor_pac_reject'},
     'machine_routines_asm': {'_sweet_vendor_pac_enable_jop','_sweet_vendor_pac_disable_jop'},
     'status': {'_pmap_auth_user_ptr','_pmap_sign_user_ptr'},
@@ -79,6 +86,13 @@ required = {
     'vm_shared_region_pager': {'_ml_default_jop_pid'},
 }
 wanted.update(required)
+definitions = {
+    'machine_routines': {'_ml_enable_monitor', '_ml_device_is_prod_fused'},
+    'pmap': {'_pmap_cs_configuration','_pmap_has_iofilter_protected_write'},
+    'sweet_client': {'_sweet_client_activate','_sweet_client_fuse','_sweet_vendor_dma_bootstrap',
+                     '_sweet_vendor_boot_plan','_sweet_vendor_request','_sweet_vendor_read_protected',
+                     '_sweet_vendor_change_pages','_sweet_vendor_check_pages'}
+}
 wanted.update('locore caches_asm pmap_cs pmap_data pmap_ppl_interface pmap_iommu pmap_misc machine_routines_apple iofilter iofilter_asm gxf_exceptions pinst'.split())
 wanted.add('sweet_policy')
 confirmed = set()
@@ -88,6 +102,11 @@ for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
     print("SWEET object observed",obj.name)
+    if obj.stem in definitions:
+        defined = subprocess.check_output(['xcrun','nm','-gUj',str(obj)],text=True).splitlines()
+        if definitions[obj.stem].difference(defined):
+            raise SystemExit('Missing expected definitions in '+obj.name)
+        print('SWEET verified definitions',obj.name,*sorted(definitions[obj.stem]))
     if obj.stem in required or obj.stem == 'sweet_policy':
         imports = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
         observed = sorted(set(name for name in imports if name.startswith('_sweet_')))
@@ -145,9 +164,12 @@ if set(required) != confirmed:
     if not int(os.environ['SWEET_MAKE_EXIT']):
         raise SystemExit('Required protected interfaces missing from build')
 else:
-    print('SWEET verified five previously blocked objects and seven protection dependencies')
+    print('SWEET verified five previously blocked objects and eight protection dependencies')
 for obj in page_objects:
     inspect_pages(obj)
+audit(Path('xnu'), Path('xnu/BUILD'), Path(os.environ['SWEET_BOARD_ARCHIVE']))
+if set(required) != confirmed:
+    raise SystemExit('Required protected interfaces missing from build')
 PY
         find xnu/BUILD -path '*SWEET*' -type f \( -name 'config*.h' -o -name '*.cflags' -o -name '.CFLAGS' \) \
             -exec grep -Eoh 'CONFIG_(PMAP_PPL|KERNEL_INTEGRITY|SECURE_BSD_ROOT|CPU_COUNTERS|SPTM)(=[[:digit:]]+)?' {} + | sort -u || true

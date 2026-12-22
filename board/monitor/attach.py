@@ -5,10 +5,10 @@ import shutil
 
 def attach(root, dest, listing, insert):
     here = Path(__file__).resolve().parent
-    for name in ('seal.h', 'gate.h'):
+    for name in ('seal.h', 'gate.h', 'client.h', 'pages.h'):
         shutil.copyfile(here/name, dest/name)
     shutil.copyfile(here.parent/'platform/sweet_monitor.h', dest/'sweet_monitor.h')
-    for name in ('policy', 'gate'):
+    for name in ('policy', 'gate', 'client'):
         path = here/(name+'.c')
         target = dest/('sweet_'+name+'.c')
         target.write_text('#if defined(ARM64_BOARD_CONFIG_SWEET)\n'+path.read_text()+'\n#endif\n')
@@ -29,6 +29,29 @@ def attach(root, dest, listing, insert):
 '''
     insert(cpu, '#include <pexpert/arm64/board_config.h>\n', header)
     insert(machine, '#include <arm64/machine_machdep.h>\n', header)
+    with (root/machine).open('a') as out:
+        out.write('''
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+#include "../../pexpert/arm/sweet/client.h"
+void
+ml_enable_monitor(void)
+{
+    if (sweet_client_activate() != 0) {
+        panic("SWEET monitor activation or readback failed");
+    }
+}
+
+boolean_t
+ml_device_is_prod_fused(void)
+{
+    unsigned production = 0;
+    if (sweet_client_fuse(&production) != 0) {
+        panic("SWEET missing authenticated lifecycle");
+    }
+    return production ? TRUE : FALSE;
+}
+#endif
+''')
     # The Apple monitor commands are not a Qualcomm firmware ABI. Keep the
     # entire original branch, including the unsupported-target diagnostic.
     original = (root/cpu).read_text()

@@ -12,6 +12,7 @@ from platform_sources import add_platform_sources
 from sweet_selectors import apply_selectors
 from sweet_width import apply_width
 from monitor.attach import attach
+from export_view import stage_view
 
 root = Path('xnu')
 board = Path('board')
@@ -279,6 +280,7 @@ changed |= apply_arithmetic(root,insert)
 changed |= apply_width(root,insert)
 changed |= apply_selectors(root,insert)
 changed |= attach(root,dest,listing,insert)
+changed |= stage_view(root,insert)
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')
 for line in git('diff','--numstat').splitlines():

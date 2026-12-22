@@ -45,6 +45,31 @@ grep -q '_sweet_vendor_read_protected' "$out/link.log"
 grep -q '_sweet_vendor_boot_plan' "$out/link.log"
 grep -q '_sweet_vendor_request' "$out/link.log"
 echo 'Negative link test passed. All three vendor interfaces are required.'
+if xcrun clang "${flags[@]}" -DSWEET_HOST_TEST "${common[@]}" "$d/gate.c" \
+   "$d/client.c" "$out/link_check.c" -o "$out/missing" > "$out/transport.log" 2>&1; then
+    echo 'Unexpected link without authenticated transport'
+    exit 1
+fi
+grep -q '_sweet_platform_exchange' "$out/transport.log"
+echo 'SWEET negative link test passed. Client requires external authenticated transport.'
+xcrun clang "${flags[@]}" "${tests[@]}" "${common[@]}" "$d/gate.c" \
+    "$d/client.c" "$d/test_client.c" -o "$out/client"
+for kind in 0 1 2 3; do "$out/client" 0 "$kind"; done
+count=4
+for step in {1..15}; do
+    for issue in {1..25}; do
+        if (( (issue == 18 || issue == 19) && step < 2 )); then continue; fi
+        if (( issue == 20 && step < 3 )); then continue; fi
+        if (( issue >= 21 && issue <= 23 )); then
+            case "$step" in 6|7|9|10|12|13) ;; *) continue ;; esac
+        fi
+        if (( issue == 24 && step < 14 || issue == 25 && step != 15 )); then continue; fi
+        "$out/client" "$step" "$issue"
+        count=$((count+1))
+    done
+done
+test "$count" -eq 321
+echo "SWEET protection client passed $count isolated host cases with synthetic replies."
 
 # The trusted-side modules must be freestanding AArch64 ELF relocatables.
 # Only the pure layout predicate is reused from the older monitor client.
@@ -60,6 +85,14 @@ python3 "$d/elf.py" "$out"
 # Build the kernel-side checker separately against ARM64e.
 mkdir -p "$out/headers/libkern"
 ln -s "$PWD/xnu/libkern/libkern/section_keywords.h" "$out/headers/libkern/section_keywords.h"
+xcrun clang "${flags[@]}" -I "$out/headers" -target arm64e-apple-macos26.5 -O2 -ffreestanding \
+    -fno-builtin -mkernel -mgeneral-regs-only -fstack-protector-strong \
+    -ftrivial-auto-var-init=zero -c "$d/client.c" -o "$out/client.macho"
+xcrun nm -uj "$out/client.macho" > "$out/client-imports"
+grep -Fxq _sweet_platform_exchange "$out/client-imports"
+xcrun nm -m "$out/client.macho" > "$out/client-sections"
+grep -E '\(__DATA,__const\).* _sweet_session_pin$' "$out/client-sections"
+echo 'SWEET ARM64e monitor client requires external transport and pins the boot session.'
 xcrun clang "${flags[@]}" -I "$out/headers" -target arm64e-apple-macos26.5 -O2 -ffreestanding \
     -fno-builtin -mkernel -mgeneral-regs-only -fstack-protector-strong \
     -ftrivial-auto-var-init=zero -c "$d/gate.c" -o "$out/gate.macho"
