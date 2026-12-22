@@ -95,7 +95,7 @@ with open(logfile,errors='replace') as log:
 print('SWEET16',name,'exit',rc,'distinct diagnostic lines',len(errors),
       'failed targets',len(failed),'warnings',sum(warnings.values()))
 if rc:
-    for msg,n in errors.most_common(32):
+    for msg,n in errors.most_common(50):
         print('SWEET16 error',n,msg)
     for target,n in failed.most_common(16):
         print('SWEET16 failed target',n,target)
@@ -105,6 +105,9 @@ if name == 'kernel':
     objs = Path('xnu/BUILD/obj/RELEASE_ARM64_SWEET')
     paths = [p for p in objs.rglob('*') if p.is_file() and p.stat().st_size]
     counts = Counter(p.suffix for p in paths if p.name != 'genassym.o')
+    board = {'sweet_boot','sweet_adt','sweet_irq','sweet_irq_el1','handoff',
+             'sweet_binding','memdev','vfs_subr','arm_init','IOKitBSDInit','bsd_init'}
+    print('SWEET16 observed units',sorted(p.name for p in paths if p.stem in board and p.suffix in {'.o','.cpo'}))
     print('SWEET16 nonempty object files excluding genassym',counts['.o'],counts['.cpo'])
     print('SWEET16 raw linker product present',
           any(p.name == 'kernel.release.sweet.unstripped.noctf' for p in paths))

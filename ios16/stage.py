@@ -19,6 +19,24 @@ def insert(path, anchor, code, before=False):
 
 
 defs = "makedefs/MakeInc.def"
+# Clang 16 accepts automatic zero-initialization directly. Keep the active
+# initializer and delete only the retired acknowledgement option.
+makefile = root/defs
+flags = makefile.read_text()
+ack = "\t-enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang \\\n"
+active = "\t-ftrivial-auto-var-init=zero \\\n"
+if flags.count(ack) != 1 or flags.count(active+ack) != 1:
+    raise SystemExit("Unexpected zero-init flags")
+makefile.write_text(flags.replace(active+ack, active))
+# The generic mobile build exposes two distinct bool padding fields named
+# reserved10. Give the Rosetta padding a unique name without moving a bit.
+pmap = root/"osfmk/arm/pmap/pmap.h"
+body = pmap.read_text()
+field = "\tbool reserved10;\n#endif /* defined(CONFIG_ROSETTA) */"
+if body.count(field) != 1 or body.count("bool reserved10;") != 2:
+    raise SystemExit("Unexpected pmap layout")
+pmap.write_text(body.replace(field, field.replace("reserved10", "reserved_rosetta")))
+print("SWEET16 retained automatic zero-initialization and disambiguated one pmap padding name")
 insert(defs, "SUPPORTED_ARM64_MACHINE_CONFIGS = BCM2837 T6000 T8101 T8103 VMAPPLE", " SWEET")
 insert(defs, "MACHINE_FLAGS_ARM64_BCM2837 = -DARM64_BOARD_CONFIG_BCM2837", """
 MACHINE_FLAGS_ARM64_SWEET = -DARM64_BOARD_CONFIG_SWEET -DSWEET_XNU_8796 -march=armv8.2-a""")
@@ -96,3 +114,39 @@ with (root/listing).open("a") as table:
         table.write("\n"+target.relative_to(root).as_posix()+" standard\n")
 print("SWEET16 staged six kernel units plus the unchanged mobile profile and checked startup ordering")
 print("SWEET16 no flash storage, persistent logger, HFS provider or firmware supplied by this board")
+
+# Close the second (per-filesystem) retry loop inside vfs_mountroot as
+# well as the outer BSD loop. Never authorize a disk by its name alone.
+vfs = "bsd/vfs/vfs_subr.c"
+shutil.copyfile("ios16/root_policy.h", dest/"root_policy.h")
+insert(vfs, "extern int (*mountroot)(void);", """
+#if defined(ARM64_BOARD_CONFIG_SWEET)
+#include "../../pexpert/arm/sweet/root_policy.h"
+#endif""")
+insert(vfs, "\tKDBG_RELEASE(DBG_MOUNTROOT | DBG_FUNC_START);\n", """#if defined(ARM64_BOARD_CONFIG_SWEET)
+	if (mountroot != NULL) {
+		return ENODEV;
+	}
+#endif
+""")
+insert(vfs, '\t\tmp = vfs_rootmountalloc_internal(vfsp, "root_device");', """#if defined(ARM64_BOARD_CONFIG_SWEET)
+		if (!sweet16_hfs_provider(vfsp->vfc_name, sizeof(vfsp->vfc_name))) {
+			continue;
+		}
+#endif
+""", True)
+bound = """#if defined(ARM64_BOARD_CONFIG_SWEET)
+		if (!sweet16_mount_bound(bdevvp_rootvp, rootvp, mp->mnt_devvp,
+		    mp->mnt_flag & MNT_RDONLY, mp->mnt_flag & MNT_ROOTFS, mp->mnt_vtable == vfsp)) {
+			panic("SWEET invalid root binding");
+		}
+#endif
+"""
+insert(vfs, '\t\tmp = vfs_rootmountalloc_internal(vfsp, "root_device");\n\t\tmp->mnt_devvp = rootvp;\n', bound)
+insert(vfs, '\t\tif (!error) {\n\t\t\tif (bdevvp_rootvp != rootvp) {',
+       '\t\tif (!error) {\n'+bound+'\t\t}\n', True)
+insert(vfs, '\t\tvfs_rootmountfailed(mp);\n#if CONFIG_MACF\nfail:\n#endif\n', """#if defined(ARM64_BOARD_CONFIG_SWEET)
+		return error ? error : ENODEV;
+#endif
+""")
+print("SWEET16 guarded HFS dispatch, read-only vnode identity and inner mount retry")
