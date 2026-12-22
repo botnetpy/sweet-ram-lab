@@ -28,7 +28,7 @@ trial() {
     "$@" > "$out/$name.log" 2>&1 || status=$?
     echo "$name exit $status" | tee -a "$GITHUB_STEP_SUMMARY"
     if ((status)); then
-        grep -Ei 'fatal|error:|failed|cannot|unsupported|not found|No such| \*\*\*|denied|missing|unknown (argument|option)' "$out/$name.log" | head -22 | cut -c1-360 || true
+        grep -Ei 'fatal|error:|failed|cannot|unsupported|not found|No such| \*\*\*|denied|missing|unknown (argument|option)' "$out/$name.log" | awk '!seen[$0]++' | head -40 | cut -c1-360 || true
         tail -10 "$out/$name.log" | cut -c1-360
     fi
     if test "$name" = kernel; then
@@ -62,16 +62,19 @@ if trial versions make -C versions install CMAKE="$cmake" NINJA="$ninja"; then
 else
     deps=1
 fi
-if trial headers make -C xnu -j3 "${makeflags[@]}" ARCH_CONFIGS="X86_64 ARM64" installhdrs; then
+if trial headers make -C xnu -j4 "${makeflags[@]}" ARCH_CONFIGS="X86_64 ARM64" installhdrs; then
     ditto xnu/BUILD/dst "$sdk"
 else
     deps=1
 fi
 find "$sdk" -name atomic_private.h
 headers="$sdk/System/Library/Frameworks/Kernel.framework/Versions/A"
-incs="$PWD/xnu/libkern/firehose $sdk/usr/local/include $sdk/usr/local/include/kernel $headers/PrivateHeaders $headers/Headers"
+mkdir "$out/includes"
+ln -s "$PWD/xnu/osfmk/atm" "$out/includes/atm"
+incs="$PWD/xnu/libkern/firehose $out/includes $sdk/usr/local/include $headers/PrivateHeaders $headers/Headers"
 if trial firehose xcodebuild -project dispatch/libdispatch.xcodeproj install -sdk macosx \
     HEADER_SEARCH_PATHS="\$(inherited) $incs" \
+    OTHER_CFLAGS="\$(inherited) -idirafter $PWD/xnu/osfmk -idirafter $PWD/xnu/libkern" \
     ARCHS='x86_64 arm64e' VALID_ARCHS='x86_64 arm64e' -target libfirehose_kernel \
     PRODUCT_NAME=firehose_kernel DSTROOT="$out/dispatch"; then
     ditto "$out/dispatch/usr/local" "$sdk/usr/local"
@@ -79,9 +82,28 @@ else
     deps=1
 fi
 echo 'make TARGET_CONFIGS="RELEASE ARM64 SWEET" install_kernels'
-trial kernel make -C xnu -j3 "${makeflags[@]}" ${kdk_args[@]+"${kdk_args[@]}"} \
-    'INCFLAGS_SDK=-I$(SWEET_OVERLAY)/usr/local/include/kernel -I$(SWEET_OVERLAY)/$(KPINCDIR)/AppleFeatures -I$(SDKROOT)/usr/local/include/kernel -I$(SDKROOT)/usr/local/include/iBoot -I$(SDKROOT)/$(KPINCDIR)/AppleFeatures $(if $(KDKROOT),-I$(KDKROOT)/$(KPINCDIR) -I$(KDKROOT)/System/Library/KernelSupport)' \
-    'LDFLAGS_KERNEL_SDK=-L$(SWEET_OVERLAY)/usr/local/lib/kernel -L$(SDKROOT)/usr/local/lib/kernel -L$(SDKROOT)/usr/local/lib/kernel/platform -L$(KDKROOT)/usr/local/lib/kernel/platform' \
+# Preserve order and warnings. Advertise only real directories to clang.
+sdk_inc= platform_inc= sdk_lib=
+for prefix in "$sdk" "$(xcrun -sdk macosx -show-sdk-path)" "$k"; do
+    if ! test -d "$prefix"; then continue; fi
+    fw="$prefix/System/Library/Frameworks/Kernel.framework/Versions/A"
+    for d in "$prefix/usr/local/include/kernel" "$prefix/usr/local/include/iBoot" "$fw/PrivateHeaders/AppleFeatures"; do
+        if test -d "$d"; then sdk_inc="$sdk_inc -I$d"; fi
+    done
+    if test "$prefix" = "$k"; then
+        for d in "$fw/PrivateHeaders" "$prefix/System/Library/KernelSupport"; do
+            if test -d "$d"; then sdk_inc="$sdk_inc -I$d"; fi
+        done
+    fi
+    for d in "$fw/Headers/platform" "$fw/PrivateHeaders/platform"; do
+        if test -d "$d"; then platform_inc="$platform_inc -I$d"; fi
+    done
+    for d in "$prefix/usr/local/lib/kernel" "$prefix/usr/local/lib/kernel/platform"; do
+        if test -d "$d"; then sdk_lib="$sdk_lib -L$d"; fi
+    done
+done
+trial kernel make -C xnu -j4 "${makeflags[@]}" ${kdk_args[@]+"${kdk_args[@]}"} \
+    "INCFLAGS_SDK=$sdk_inc" "INCFLAGS_PLATFORM=$platform_inc" "LDFLAGS_KERNEL_SDK=$sdk_lib" \
     TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
 test "$deps" -eq 0
 python3 - <<'PY'
