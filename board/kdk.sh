@@ -118,12 +118,6 @@ for name in ("CoreEntitlements/V2/API.h", "CoreEntitlements/V2/Kernel.h"):
 print("KernelSupport present", support.is_dir())
 print("RELEASE platform archives", sorted(p.name for p in support.glob('lib*.os.RELEASE.a')))
 print("SWEET support archive present", (support/'libSWEET.os.RELEASE.a').is_file())
-if len(headers) == 1:
-    api = headers[0].resolve()
-    api.relative_to(kit)
-    if not api.is_file(): raise SystemExit("Bad TrustCache header")
-    with open(os.environ['GITHUB_ENV'], 'a') as e:
-        print("SWEET_TC_INCLUDE="+str(alias/api.parent.parent.relative_to(kit)),file=e)
 with open(os.environ['GITHUB_ENV'], 'a') as e:
     print("SWEET_KDK="+str(alias),file=e)
 PY

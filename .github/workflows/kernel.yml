@@ -75,5 +75,7 @@ jobs:
         env:
           KIT_RUNNER: ${{ runner.environment }}
         run: bash board/kdk.sh inspect
+      - name: Check all KDK payloads and bundled Xcode SDKs for genuine APIs
+        run: python3 board/inspect_inputs.py
       - name: Build dependencies and kernel
         run: bash board/build.sh

@@ -2,6 +2,7 @@
 # Isolated runner only. No phone, signing keys, SDK modifications or artifact uploads.
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true
+test -z "${SWEET_SOURCE_CONTRACT:-}" || exit 1
 test "$(uname -m)" = x86_64
 test -s "${SWEET_BOARD_ARCHIVE:?missing board archive}"
 test "$(basename "$SWEET_BOARD_ARCHIVE")" = libSWEET.os.RELEASE.a
@@ -123,6 +124,13 @@ if test -n "${SWEET_TC_INCLUDE:-}"; then
     test -f "$SWEET_TC_INCLUDE/TrustCache/API.h"
     sdk_inc="$sdk_inc -I$SWEET_TC_INCLUDE"
 fi
+if test -n "${SWEET_CE_INCLUDE:-}"; then
+    test -f "$SWEET_CE_INCLUDE/CoreEntitlements/V2/API.h"
+    sdk_inc="$sdk_inc -I$SWEET_CE_INCLUDE"
+fi
+case "$sdk_inc $platform_inc" in
+    *board/interfaces*) echo 'Refusing source-test include paths' >&2; exit 1 ;;
+esac
 trial kernel make -C xnu -j4 "${makeflags[@]}" "${kdk_args[@]}" \
     "SWEET_BOARD_ARCHIVE=$SWEET_BOARD_ARCHIVE" \
     "INCFLAGS_SDK=$sdk_inc" "INCFLAGS_PLATFORM=$platform_inc" "LDFLAGS_KERNEL_SDK=$sdk_lib" \
