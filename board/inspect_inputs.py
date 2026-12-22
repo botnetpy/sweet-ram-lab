@@ -102,6 +102,11 @@ if not re.fullmatch(r'[/A-Za-z0-9._-]+',str(selected)):
     raise SystemExit('unsupported temporary folder name')
 with open(os.environ['GITHUB_ENV'],'a') as f:
     print('SWEET_SIGNED_APIS='+str(selected),file=f)
+    # This exact payload and installation prefix were checked for both API families.
+    sdk_payload = root / 'KDK_SDK.pkg' / 'Payload'
+    if sdk_payload.resolve(strict=True) != sdk_payload:
+        raise SystemExit('unexpected SDK payload link')
+    print('SWEET_KDK_SDK='+str(sdk_payload),file=f)
 
 # Inspect dependency names as yes/no facts only. Keep the private header on the runner.
 for h in scan[api[2]]:

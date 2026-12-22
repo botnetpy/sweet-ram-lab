@@ -44,18 +44,19 @@ trial() {
     echo "=== $name ==="
     "$@" > "$out/$name.log" 2>&1 || status=$?
     echo "$name exit $status" | tee -a "$GITHUB_STEP_SUMMARY"
-    if ((status)); then
+    if ((status)) && test "$name" != kernel; then
         grep -Ei 'fatal|error:|failed|cannot|unsupported|not found|No such| \*\*\*|denied|missing|unknown (argument|option)' "$out/$name.log" | awk '!seen[$0]++ && ++k<=40' | cut -c1-360 || true
         grep -E 'fatal error:|error: .*required|error: .*support|error: SWEET' "$out/$name.log" | awk '!seen[$0]++ && ++k<=25' | cut -c1-360 || true
         tail -10 "$out/$name.log" | cut -c1-360
     fi
     if test "$name" = kernel; then
-        grep -m 1 'warning: .*reserved.*identifier' "$out/$name.log" | cut -c1-360 || true
+        python3 board/diagnostics.py "$out/$name.log"
         echo 'Compilation progress'
         python3 - <<'PY'
 from pathlib import Path
 import subprocess
 files = [p for p in Path('xnu/BUILD').rglob('*') if 'SWEET' in str(p) and p.is_file()]
+print('SWEET object counts', {ext:sum(p.suffix==ext and p.stat().st_size>0 for p in files) for ext in ('.o','.cpo')})
 wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init IOKitBSDInit vfs_cache IOSkywalkSupport'.split())
 for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
@@ -129,7 +130,7 @@ fi
 echo 'make TARGET_CONFIGS="RELEASE ARM64 SWEET" install_kernels'
 # Preserve order and warnings. Advertise only real directories to clang.
 sdk_inc="-I$signed" platform_inc= sdk_lib=
-for prefix in "$sdk" "$(xcrun -sdk macosx -show-sdk-path)" "$k"; do
+for prefix in "$sdk" "$(xcrun -sdk macosx -show-sdk-path)" "$k" "$SWEET_KDK_SDK"; do
     if ! test -d "$prefix"; then continue; fi
     fw="$prefix/System/Library/Frameworks/Kernel.framework/Versions/A"
     for d in "$prefix/usr/local/include/kernel" "$prefix/usr/local/include/iBoot" "$fw/PrivateHeaders/AppleFeatures"; do
@@ -150,7 +151,9 @@ done
 case "$sdk_inc $platform_inc" in
     *board/interfaces*) echo 'Refusing source-test include paths' >&2; exit 1 ;;
 esac
-trial kernel make -C xnu -j4 "${makeflags[@]}" "${kdk_args[@]}" \
+# Keep compiling independent files after an error. make -k still fails the
+# build and never links a target whose prerequisites failed.
+trial kernel make -C xnu -k -j4 "${makeflags[@]}" "${kdk_args[@]}" \
     "SWEET_BOARD_ARCHIVE=$SWEET_BOARD_ARCHIVE" \
     "INCFLAGS_SDK=$sdk_inc" "INCFLAGS_PLATFORM=$platform_inc" "LDFLAGS_KERNEL_SDK=$sdk_lib" \
     TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
