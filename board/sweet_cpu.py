@@ -6,6 +6,7 @@ def apply_cpu(root, insert):
     config = 'pexpert/pexpert/arm64/board_config.h'
     init = 'osfmk/arm/arm_init.c'
     common = 'osfmk/arm/machine_routines_common.c'
+    serial = 'pexpert/arm/pe_serial.c'
     consumers = (common, 'osfmk/arm64/pcb.c', 'osfmk/arm64/sleh.c')
     include = '#include <pexpert/arm64/apple_arm64_cpu.h>\n'
     # Apple uses __ARM_ARCH__ for its CPUID and L2 selection. Clang's
@@ -26,6 +27,18 @@ def apply_cpu(root, insert):
             raise ValueError(f'Review Apple core type dependency in {path}')
         insert(path, include, '#if !defined(ARM64_BOARD_CONFIG_SWEET)\n', before=True)
         insert(path, include, '#endif\n')
+
+    # None of Apple's UART, dock channel or PL011 backends is selected
+    # for SWEET. Keep their private registration helper with those targets.
+    # Any future active call site must be reviewed with its real hardware.
+    helper = ('static void\nregister_serial_functions(struct pe_serial_functions *fns)\n'
+              '{\n\tfns->next = gPESF;\n\tgPESF = fns;\n}\n')
+    serial_text = (root / serial).read_text()
+    calls = re.findall(r'^\s*register_serial_functions\(&(\w+)\);',serial_text,re.M)
+    if calls != ['apple_serial_functions','dockchannel_serial_functions','pl011_uart_serial_functions']:
+        raise ValueError('review the platform serial drivers')
+    insert(serial, helper, '#if !defined(ARM64_BOARD_CONFIG_SWEET)\n',before=True)
+    insert(serial, helper, '#endif\n')
 
     # ACLE documents the major architecture version, profile and ISA.
     # This does not establish any optional extensions or an Apple CPU ID.
@@ -63,4 +76,4 @@ def apply_cpu(root, insert):
     if startup.index('const uint64_t sweet_mpidr =') >= startup.index(pe):
         raise ValueError('SWEET boot affinity check must precede PE initialization')
     print('SWEET ARMv8-A compiler and boot CPU checks staged. Apple core IDs unused.')
-    return {config, init, *consumers}
+    return {config, init, serial, *consumers}

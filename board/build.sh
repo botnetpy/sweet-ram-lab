@@ -59,6 +59,7 @@ files = [p for p in Path('xnu/BUILD').rglob('*') if 'SWEET' in str(p) and p.is_f
 print('SWEET object counts', {ext:sum(p.suffix==ext and p.stat().st_size>0 for p in files) for ext in ('.o','.cpo')})
 wanted = set('monotonic IOUserServer KUNCUserNotifications kdp caches sweet_boot sweet_binding sweet_irq handoff vfs_bio cpu arm_init IOKitBSDInit vfs_cache IOSkywalkSupport'.split())
 wanted.update('IOPolledInterface cpuid machine_routines_common sleh pcb kperfbsd kern_descrip systrace kern_sysctl kern_mib thread_call unix_signal frag6 necp trie_utility model_dep callstack OSNumber classq_fq_codel tcp_prague'.split())
+wanted.update('pe_serial status vm_shared_region vm_shared_region_pager sysctl'.split())
 for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
