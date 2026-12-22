@@ -38,6 +38,7 @@ if test ! -f "${k:-}/System/Library/KernelSupport/libSWEET.os.RELEASE.a"; then
     echo 'Apple KDK lacks a SWEET library. Using the separately built partial archive.'
 fi
 
+export SWEET_TIGHTBEAM_DIR="$SWEET_KDK_SDK/usr/local/lib/kernel/platform"
 python3 board/tightbeam.py
 
 trial() {
@@ -251,6 +252,7 @@ esac
 # build and never links a target whose prerequisites failed.
 trial kernel make -C xnu -k -j4 "${makeflags[@]}" "${kdk_args[@]}" \
     "SWEET_BOARD_ARCHIVE=$SWEET_BOARD_ARCHIVE" \
+    "SWEET_TIGHTBEAM_DIR=$SWEET_TIGHTBEAM_DIR" \
     "INCFLAGS_SDK=$sdk_inc" "INCFLAGS_PLATFORM=$platform_inc" "LDFLAGS_KERNEL_SDK=$sdk_lib" \
     TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
 test "$deps" -eq 0

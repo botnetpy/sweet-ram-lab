@@ -48,6 +48,7 @@ def inventory():
             raise SystemExit('Unexpected Tightbeam package location')
         roots.append((component, root))
 
+    matched = []
     for scope, root in roots:
         # MakeInc.def probes only SDKROOT and KDKROOT. The SDK component
         # extracted from the Apple package is a separate tree on this runner.
@@ -77,6 +78,8 @@ def inventory():
                 unknown += 1
             if provides and arm64e:
                 found += 1
+                if path == root / ARCHIVE and regular(path.with_suffix('.exports'), root):
+                    matched.append((scope,path.parent))
             if named or provides:
                 print('Tightbeam candidate', scope, label(path),
                       'canonical', path == root / ARCHIVE, 'arm64e', arm64e,
@@ -84,15 +87,22 @@ def inventory():
                       'paired exports', regular(path.with_suffix('.exports'), root))
         print('Tightbeam', scope, 'archives checked', checked,
               'arm64e providers', found, 'inconclusive', unknown)
+    expected = (expanded / 'KDK_SDK.pkg/Payload' / PLATFORM).resolve(strict=True)
+    if matched != [('KDK_SDK', expected)] or not re.fullmatch(r'[/A-Za-z0-9._-]+',str(expected)):
+        raise SystemExit('Reject unexpected Tightbeam selection')
+    if str(expected) != os.environ.get('SWEET_TIGHTBEAM_DIR'):
+        raise SystemExit('Tightbeam build directory differs from verified source')
+    print('Tightbeam selected signed 25F71 SDK ARM64e provider and matching exports')
 
 
 def consumers(directory):
     build = Path('xnu/BUILD').resolve(strict=True)
     root = Path(directory).resolve(strict=True)
     root.relative_to(build)
-    objects = sorted(p for p in root.rglob('*') if p.suffix in ('.o', '.cpo')
+    from export_view import compiled_inputs
+    objects = sorted(compiled_inputs(p for p in root.rglob('*') if p.suffix in ('.o', '.cpo')
                      and 'SWEET' in str(p.relative_to(build))
-                     and regular(p, root))
+                     and regular(p, root)))
     callers = []
     other = set()
     skipped = 0

@@ -1,5 +1,6 @@
 """SWEET has no Apple peripheral kexts. Keep every live kernel import mandatory."""
 import hashlib
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -48,6 +49,20 @@ def stage_view(root, insert):
     # MakeInc.dir passes SOURCE on the command line. Match the exact original
     # path and leave the parent, other components and other machines alone.
     defs = 'makedefs/MakeInc.def'
+    # XNU probes SDKROOT and KDKROOT for the matching archive and private
+    # exports. The signed KDK has a separate SDK payload on this builder.
+    # Keep XNU's normal lookup authoritative. Never load the library twice.
+    insert(defs, '  endif # TIGHTBEAM_IN_SDK\nendif\n', '''
+ifeq ($(CURRENT_MACHINE_CONFIG),SWEET)
+ifneq ($(SWEET_TIGHTBEAM_DIR),)
+ifneq ($(XNU_CONFIG_TIGHTBEAM),1)
+    XNU_CONFIG_TIGHTBEAM := 1
+    LD_KERNEL_ARCHIVES += -Wl,-force_load,$(SWEET_TIGHTBEAM_DIR)/libTightbeam.a
+    TIGHTBEAM_EXPORTS := $(SWEET_TIGHTBEAM_DIR)/libTightbeam.exports
+endif
+endif
+endif
+''')
     insert(defs, 'export VPATH = .:$(SOURCE)\n', '''ifeq ($(CURRENT_MACHINE_CONFIG),SWEET)
 ifeq ($(abspath $(SOURCE)),$(abspath $(SRCROOT)/config))
 override SOURCE := $(SRCROOT)/sweet-kpi/
@@ -79,6 +94,20 @@ def _imports(paths, omitted):
     return observed
 
 
+def compiled_inputs(paths):
+    # XNU osfmk/conf/Makefile.template emits genassym.o with -S.
+    # Confirm it is the offsets source consumed by sed, never assume a
+    # failed nm means an arbitrary .o is safe to ignore.
+    for p in paths:
+        if p.name == 'genassym.o' and p.parts[-3:-1] == ('osfmk','RELEASE'):
+            source = p.read_text(encoding='utf-8')
+            if '\0' in source or not re.search(r'^\s*DEFINITION__define__\w+:',source,re.M):
+                raise ValueError('Review genassym offsets source')
+            print('SWEET verified genassym.o is generated assembly text')
+        else:
+            yield p
+
+
 def audit(root, build, archive):
     """Validate the generated extension ABI and reject even weak peripheral imports."""
     root, build, archive = Path(root), Path(build), Path(archive)
@@ -92,9 +121,13 @@ def audit(root, build, archive):
 
     files = [p for p in build.rglob('*')
              if 'SWEET' in str(p.relative_to(build)).upper() and p.is_file()]
-    objects = sorted(p for p in files if p.suffix in ('.o', '.cpo', '.a'))
+    objects = sorted(compiled_inputs(p for p in files if p.suffix in ('.o', '.cpo', '.a')))
     seen = _imports(objects, omitted)
     _imports([archive], omitted)
+    tb = Path(os.environ['SWEET_TIGHTBEAM_DIR'])/'libTightbeam.a'
+    deps = subprocess.check_output(['xcrun','nm','-arch','arm64e','-uj',tb],text=True)
+    if omitted & set(deps.split()):
+        raise ValueError('Unexpected peripheral import in Tightbeam')
     # Positive controls ensure nm saw the actual kernel calls, even on a failed link.
     needed = {'_sweet_gate_entry', '_sweet_gate_lock', '_sweet_gate_root'}
     if needed - seen:
@@ -113,6 +146,11 @@ def audit(root, build, archive):
     records = plistlib.loads((kpi.parent / 'config/Private.symbolset.plist').read_bytes())['Symbols']
     private = {value if key != 'SymbolPrefix' else value + '*'
                for record in records for key, value in record.items()}
+    tb_symbols = set(tb.with_suffix('.exports').read_text().replace(':','\n').splitlines())
+    tb_symbols = {s for s in tb_symbols if s.startswith('_')}
+    if not tb_symbols or tb_symbols - (private & exports):
+        raise ValueError('Missing Tightbeam symbols in XNU generated metadata')
+    print('Tightbeam paired exports validated in linker list and private manifest')
     required = _QUERIES | set(projected.decode('ascii').replace(':', '\n').splitlines())
     if omitted & (exports | aliases | private):
         raise ValueError('Unavailable SWEET peripheral ABI advertised in generated metadata')
