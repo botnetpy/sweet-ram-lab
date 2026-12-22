@@ -31,17 +31,14 @@ from pathlib import Path
 import re, sys
 report = Path(sys.argv[1]).read_text()
 certs = re.findall(r'^\s*\d+\.\s+([^\n]+)', report, re.M)
-if len(certs) < 3 or not re.search(r'Status: signed by .*trusted by (?:macOS|Mac OS X)',report):
-    raise SystemExit("Untrusted package")
-if not certs[-1].startswith("Apple Root CA"):
-    raise SystemExit("Unexpected signing root")
-update = certs[1] == 'Apple Software Update Certification Authority' and certs[0] in (
-    'Software Update', 'Apple Software Update', 'Apple Inc.', 'Apple Software Update Signing')
-developer = (certs[1] == "Developer ID Certification Authority" and certs[0] in (
-    'Developer ID Installer: Apple Inc. (K36BKF7T3D)',
-    'Developer ID Installer: Apple Inc. - System Software (K36BKF7T3D)'))
-if not (update or developer):
-    raise SystemExit("Unrecognized Apple installer signer, stopping before expansion")
+if not re.search(r'^\s*Status: signed Apple Software\s*$',report,re.M):
+    raise SystemExit("Expected macOS verification of Apple Software")
+if certs != ["Software Update","Apple Software Update Certification Authority","Apple Root CA"]:
+    raise SystemExit("Unexpected signer chain")
+# https://support.apple.com/en-us/102130
+fps = re.findall(r'SHA256 Fingerprint:\s*((?:[A-F0-9]{2}\s+){31}[A-F0-9]{2})',report)
+if len(fps) != 3 or ''.join(fps[1].split()) != '1299E9BFE776A29FF452F8C4F5E55F3B4DFD2934349DD1850B8274F35C71745C':
+    raise SystemExit("Mismatch with Apple's published Software Update CA fingerprint")
 print("Verified Apple installer signer")
 PY
 pkgutil --expand-full "$pkg" "$work/expanded"
@@ -50,16 +47,24 @@ trap - EXIT
 python3 - "$work/expanded" <<'PY'
 from pathlib import Path
 import os, sys
+from xml.etree import ElementTree
 root = Path(sys.argv[1]).resolve()
 kits = [p for p in root.rglob("KDK_26.5_25F71.kdk") if p.is_dir() and not p.is_symlink()]
+if not kits:
+    for f in root.rglob("PackageInfo"):
+        if not f.is_file() or f.is_symlink(): continue
+        path = ElementTree.parse(f).getroot().get("install-location","").rstrip("/")
+        payload = f.parent/"Payload"
+        if path == "/Library/Developer/KDKs/KDK_26.5_25F71.kdk" and (payload/"System/Library").is_dir():
+            kits.append(payload)
 if len(kits) != 1:
     print("Kit names", [p.name for p in root.rglob("*.kdk")][:10])
     print("Support locations", [str(p.relative_to(root)) for p in root.rglob("KernelSupport")][:5])
     raise SystemExit("Expected macOS 26.5 build 25F71 payload")
 kit = kits[0].resolve()
 kit.relative_to(root)
-if any(c.isspace() for c in str(kit)):
-    raise SystemExit("KDK path incompatible with XNU make")
+alias = root.parent/"KDK_26.5_25F71.kdk"
+alias.symlink_to(kit, target_is_directory=True)
 support = kit/"System/Library/KernelSupport"
 headers = list(kit.rglob("TrustCache/API.h"))
 print("Apple KDK 26.5 (25F71) expanded in temporary storage")
@@ -74,8 +79,8 @@ if len(headers) == 1:
     api.relative_to(kit)
     if not api.is_file(): raise SystemExit("Bad TrustCache header")
     with open(os.environ['GITHUB_ENV'], 'a') as e:
-        print("SWEET_TC_INCLUDE="+str(api.parent.parent),file=e)
+        print("SWEET_TC_INCLUDE="+str(alias/api.parent.parent.relative_to(kit)),file=e)
 with open(os.environ['GITHUB_ENV'], 'a') as e:
-    print("SWEET_KDK="+str(kit),file=e)
+    print("SWEET_KDK="+str(alias),file=e)
 PY
 df -h "$work"
