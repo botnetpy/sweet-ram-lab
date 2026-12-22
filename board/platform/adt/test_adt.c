@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <mach/vm_types.h>
 #include "sweet_early.h"
+#ifdef SWEET_TEST_LOADER
+int sweet_loader_tests(const unsigned char *, size_t, size_t, size_t, size_t);
+#endif
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "tree check failed at %d\n", __LINE__); return 1; } } while (0)
 #define BANK UINT64_C(0x300000000)
@@ -192,6 +195,9 @@ int main(void)
 {
     fixture(0);
     CHECK(!overflow && off < 16384 && sweet_adt_check(bytes,off) == 1);
+#ifdef SWEET_TEST_LOADER
+    CHECK(sweet_loader_tests(bytes,off,dram,ram,model) == 0);
+#endif
     const uint64_t top = BANK + 0x1408000;
     CHECK(sweet_adt_check_bank(bytes,off,BANK,0x10000000,top));
     CHECK(!sweet_adt_check_bank(bytes,off,(uint32_t)BANK,0x10000000,top));

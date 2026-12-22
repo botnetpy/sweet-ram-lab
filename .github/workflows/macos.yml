@@ -53,3 +53,5 @@ jobs:
         run: bash board/platform.sh
       - name: Test isolated API contracts and pinned public AMFI declarations
         run: bash board/interfaces/check.sh
+      - name: Check ARM64 loader layout, boot metadata and CPU feature decoding
+        run: bash board/loader/check.sh
