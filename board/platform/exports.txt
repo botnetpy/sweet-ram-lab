@@ -1,5 +1,6 @@
 _sweet_adt_check
 _sweet_adt_check_bank
+_sweet_adt_check_seeded_bank
 _sweet_boot_validate
 _sweet_entitlements_check
 _sweet_entitlements_check_empty

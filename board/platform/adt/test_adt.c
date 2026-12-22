@@ -79,21 +79,28 @@ static void cells(uint32_t a, uint32_t b)
 
 static size_t model, dram, ram, ncpus, names[8], handles[8], states[8];
 static size_t mpidr[8], ids[8], tbs[8], speeds[8], rates[8], io, ranges;
-static size_t gic, regs, marker, timer;
+static size_t gic, regs, marker, timer, seed;
 
-static void fixture(void)
+static void fixture(int with_seed)
 {
+    off = 0;
     start("device-tree",1,6,4);
     STR("compatible","xiaomi,sweet\0qcom,sm7150");
     model = off + 36;
     STR("model","TEST");
     cells(2,2);
-    start("chosen",2,4,1);
+    start("chosen",2,with_seed ? 5u : 4u,1);
     dram = off + 36;
     tag("dram-base",8);
     wide(BANK);
     tag("dram-size",8);
     wide(0x10000000);
+    if (with_seed) {
+        /* Host-only parser input. This fixture never enters a boot image. */
+        tag("random-seed",256);
+        seed = off;
+        for (unsigned i = 0; i < 256; ++i) put((unsigned char)i);
+    }
     start("memory-map",3,3,0);
     ram = off + 36;
     tag("RAMDisk",16);
@@ -183,13 +190,21 @@ static int reject_copy(size_t dst, size_t src, size_t n)
 
 int main(void)
 {
-    fixture();
+    fixture(0);
     CHECK(!overflow && off < 16384 && sweet_adt_check(bytes,off) == 1);
     const uint64_t top = BANK + 0x1408000;
     CHECK(sweet_adt_check_bank(bytes,off,BANK,0x10000000,top));
     CHECK(!sweet_adt_check_bank(bytes,off,(uint32_t)BANK,0x10000000,top));
     CHECK(!sweet_adt_check_bank(bytes,off,BANK,0x10004000,top));
     CHECK(!sweet_adt_check_bank(bytes,off,BANK,0x10000000,top-16384));
+    CHECK(!sweet_adt_check_seeded_bank(bytes,off,BANK,0x10000000,top));
+    fixture(1);
+    CHECK(!overflow && off < 16384 && !sweet_adt_check(bytes,off));
+    CHECK(!sweet_adt_check_bank(bytes,off,BANK,0x10000000,top));
+    CHECK(sweet_adt_check_seeded_bank(bytes,off,BANK,0x10000000,top));
+    CHECK(!sweet_adt_check_seeded_bank(bytes,off,BANK,0x10000000,top-16384));
+    for (size_t i = 0; i < off; ++i)
+        CHECK(!sweet_adt_check_seeded_bank(bytes,i,BANK,0x10000000,top));
     /* Exercise the exact early check with synthetic, adjacent pages. */
     struct test_pages {
         unsigned char tree[16384];
@@ -215,12 +230,31 @@ int main(void)
     };
     CHECK(sweet_early_tree_ok(&pages->b,args_va));
     CHECK(!sweet_early_tree_ok(&pages->b,args_va-16384));
+    for (unsigned i = 0; i < 256; ++i) CHECK(pages->tree[seed+i] == i);
+    pages->tree[seed-36] ^= 1;
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    pages->tree[seed-36] ^= 1;
+    pages->tree[seed-4] = 1; /* 257 bytes */
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    pages->tree[seed-3] = 0;
+    pages->tree[seed-4] = 255;
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    pages->tree[seed-4] = 0;
+    pages->tree[seed-3] = 1;
+    for (unsigned i = 0; i < 256; ++i) pages->tree[seed+i] = 0;
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    for (unsigned i = 0; i < 256; ++i) pages->tree[seed+i] = 0xa5;
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    for (unsigned i = 0; i < 256; ++i) pages->tree[seed+i] = bytes[seed+i];
+    CHECK(sweet_early_tree_ok(&pages->b,args_va));
+    puts("Early ARM64 seed field checks passed. Synthetic metadata only.");
     pages->tree[ram+2] ^= 1;
     CHECK(!sweet_early_tree_ok(&pages->b,args_va));
     pages->b.deviceTreeP = NULL;
     CHECK(!sweet_early_tree_ok(&pages->b,args_va));
     free(pages);
     puts("Early layout and tree integration checks passed");
+    fixture(0);
     CHECK(!sweet_adt_check(NULL,off));
     CHECK(!sweet_adt_check(bytes,SIZE_MAX));
     CHECK(!sweet_adt_check(bytes,off+4));

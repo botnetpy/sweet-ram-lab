@@ -64,6 +64,14 @@ for obj in files:
     if obj.suffix not in ('.o','.cpo') or obj.stem not in wanted or not obj.stat().st_size:
         continue
     print("SWEET object observed",obj.name)
+    if obj.stem=='arm_init':
+        imports = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
+        inputs = {'_sweet_adt_check_seeded_bank':'PE device tree',
+                  '_sweet_adt_check_bank':'SPTM bootstrap arguments'}
+        selected = [inputs[name] for name in inputs if name in imports]
+        if len(selected) != 1:
+            raise SystemExit('Review early boot input selection')
+        print('SWEET compiled seed input',selected[0])
     if obj.stem=='IOKitBSDInit':
         syms = subprocess.check_output(['xcrun','nm','-uj',str(obj)],text=True).splitlines()
         print('Compiled IOKitBSDInit references AMFI', '_amfi' in syms)

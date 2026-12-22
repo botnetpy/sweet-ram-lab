@@ -97,7 +97,10 @@ static int cells(struct cursor *c, uint32_t addr, uint32_t len)
     return number(c,"#address-cells",addr) && number(c,"#size-cells",len);
 }
 
-struct bank { uint64_t base, size, top; };
+struct bank {
+    uint64_t base, size, top;
+    int require_seed;
+};
 static int metadata(struct cursor *c, const struct bank *expected)
 {
     if (!NODE(c,6,4,"device-tree",1) ||
@@ -107,9 +110,19 @@ static int metadata(struct cursor *c, const struct bank *expected)
     if (!tag || n < 2 || n > 64 || tag[n-1]) return 0;
     for (size_t i = 0; i + 1 < n; ++i)
         if (tag[i] < 33 || tag[i] > 126 || tag[i] == '/') return 0;
-    if (!cells(c,2,2) || !NODE(c,4,1,"chosen",2)) return 0;
+    const int seeded = expected && expected->require_seed;
+    if (!cells(c,2,2) || !NODE(c,seeded ? 5u : 4u,1,"chosen",2)) return 0;
     const unsigned char *base = field(c,"dram-base",8);
     const unsigned char *span = field(c,"dram-size",8);
+    if (seeded) {
+        /* Check the bootloader field in place. Freshness and provenance
+         * require the trusted loader. XNU consumes and clears the value. */
+        const unsigned char *seed = field(c,"random-seed",256);
+        if (!seed) return 0;
+        unsigned different = 0;
+        for (size_t i = 1; i < 256; ++i) different |= seed[i] ^ seed[0];
+        if (!different) return 0;
+    }
     if (!base || !span || !NODE(c,3,0,"memory-map",3)) return 0;
     const unsigned char *ram = field(c,"RAMDisk",16);
     if (!ram) return 0;
@@ -189,6 +202,13 @@ int sweet_adt_check(const void *tree, size_t n)
 int sweet_adt_check_bank(const void *tree, size_t n, uint64_t expected_base,
                          uint64_t expected_size, uint64_t expected_top)
 {
-    const struct bank b = {expected_base,expected_size,expected_top};
+    const struct bank b = {expected_base,expected_size,expected_top,0};
+    return check(tree,n,&b);
+}
+
+int sweet_adt_check_seeded_bank(const void *tree, size_t n, uint64_t expected_base,
+                                uint64_t expected_size, uint64_t expected_top)
+{
+    const struct bank b = {expected_base,expected_size,expected_top,1};
     return check(tree,n,&b);
 }

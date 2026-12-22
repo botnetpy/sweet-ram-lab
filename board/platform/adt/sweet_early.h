@@ -33,8 +33,15 @@ sweet_early_layout_ok(const boot_args *b, uint64_t args_va)
 static inline int
 sweet_early_tree_ok(const boot_args *b, uint64_t args_va)
 {
-    return sweet_early_layout_ok(b, args_va) &&
-           sweet_adt_check_bank(b->deviceTreeP, b->deviceTreeLength,
+    if (!sweet_early_layout_ok(b, args_va)) return 0;
+#if defined(CONFIG_SPTM) && CONFIG_SPTM
+    /* In this configuration PE requires separate authenticated monitor
+     * arguments. A device-tree field cannot replace them. */
+    return sweet_adt_check_bank(b->deviceTreeP, b->deviceTreeLength,
                                 b->physBase, b->memSize, b->topOfKernelData);
+#else
+    return sweet_adt_check_seeded_bank(b->deviceTreeP, b->deviceTreeLength,
+                                       b->physBase, b->memSize, b->topOfKernelData);
+#endif
 }
 #endif
