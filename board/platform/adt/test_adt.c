@@ -2,10 +2,12 @@
 #include "sweet_adt.h"
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <mach/vm_types.h>
 #include "sweet_early.h"
 
-#define CHECK(expr) do { if (!(expr)) return 1; } while (0)
+#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "tree check failed at %d\n", __LINE__); return 1; } } while (0)
 #define BANK UINT64_C(0x300000000)
 #define BUS UINT64_C(0x02000000)
 
@@ -189,28 +191,36 @@ int main(void)
     CHECK(!sweet_adt_check_bank(bytes,off,BANK,0x10004000,top));
     CHECK(!sweet_adt_check_bank(bytes,off,BANK,0x10000000,top-16384));
     /* Exercise the exact early check with synthetic, adjacent pages. */
-    static _Alignas(16384) struct {
+    struct test_pages {
         unsigned char tree[16384];
         boot_args b;
-    } pages;
-    const uint64_t page_va = (uintptr_t)pages.tree;
-    const uint64_t args_va = (uintptr_t)&pages.b;
+    };
+    _Static_assert(offsetof(struct test_pages, b) == 16384, "adjacent test pages");
+    _Static_assert(sizeof(struct test_pages) <= 32768, "two pages");
+    /* Intel Mach-O caps section alignment at 4 KiB. Request the full
+     * target page alignment from the host allocator for this fixture. */
+    struct test_pages *pages = aligned_alloc(16384, 32768);
+    CHECK(pages != NULL);
+    const uint64_t page_va = (uintptr_t)pages->tree;
+    const uint64_t args_va = (uintptr_t)&pages->b;
     const uint64_t base = (page_va & ~UINT64_C(0x1ffffff)) - (UINT64_C(1) << 25);
     const uint64_t disk = BANK + (page_va - base) - (UINT64_C(16) << 20);
-    for (size_t i = 0; i < off; ++i) pages.tree[i] = bytes[i];
-    for (unsigned i = 0; i < 8; ++i) pages.tree[ram+i] = (unsigned char)(disk >> (8u*i));
-    pages.b = (boot_args){
+    for (size_t i = 0; i < off; ++i) pages->tree[i] = bytes[i];
+    for (unsigned i = 0; i < 8; ++i) pages->tree[ram+i] = (unsigned char)(disk >> (8u*i));
+    pages->b = (boot_args){
         .Revision=2, .Version=2, .physBase=BANK, .virtBase=base,
         .memSize=0x10000000, .memSizeActual=0x10000000,
         .topOfKernelData=BANK+(page_va-base)+32768,
-        .deviceTreeP=pages.tree, .deviceTreeLength=(uint32_t)off
+        .deviceTreeP=pages->tree, .deviceTreeLength=(uint32_t)off
     };
-    CHECK(sweet_early_tree_ok(&pages.b,args_va));
-    CHECK(!sweet_early_tree_ok(&pages.b,args_va-16384));
-    pages.tree[ram+2] ^= 1;
-    CHECK(!sweet_early_tree_ok(&pages.b,args_va));
-    pages.b.deviceTreeP = NULL;
-    CHECK(!sweet_early_tree_ok(&pages.b,args_va));
+    CHECK(sweet_early_tree_ok(&pages->b,args_va));
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va-16384));
+    pages->tree[ram+2] ^= 1;
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    pages->b.deviceTreeP = NULL;
+    CHECK(!sweet_early_tree_ok(&pages->b,args_va));
+    free(pages);
+    puts("Early layout and tree integration checks passed");
     CHECK(!sweet_adt_check(NULL,off));
     CHECK(!sweet_adt_check(bytes,SIZE_MAX));
     CHECK(!sweet_adt_check(bytes,off+4));
