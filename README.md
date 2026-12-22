@@ -1,11 +1,25 @@
 # SWEET RAM-root lab
 
-This manual GitHub Actions workflow checks the ARM64 boot interface and a storage-denying component for a RAM-only research kernel. It uses a standard macOS runner, Xcode 26.1.1 and [Apple XNU 12377.121.6](https://github.com/apple-oss-distributions/xnu/tree/ac9718fb1af618d5ce8678d0dc6e8a58f252216f).
+Experimental SM7150 support for [Apple XNU 12377.121.6](https://github.com/apple-oss-distributions/xnu/tree/ac9718fb1af618d5ce8678d0dc6e8a58f252216f). This repository contains original sources and runner instructions. **No bootable kernel, firmware, signed root volume or phone deployment is supplied.**
 
-**A passing run covers components only.** Apple's [machine table](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/makedefs/MakeInc.def#L24-L34) lacks the SWEET board. A complete kernel needs compatible board support, independently verified RAM reservations and recovery, and a review of all paths that can reach persistent storage. No firmware or boot image is published.
+## What the two jobs mean
 
-The workflow validates the pinned source, compiles the actual ARM64 boot header, tests the 608-byte loader and 1,024-byte kernel fields separately, checks device identity and RAM ranges, and links the test objects into a relocatable ARM64 object. The host tests use synthetic addresses and no device interface. The command-line gate accepts one zero-padded RAM root selector. A kernel integration must stop before device discovery on a bad selection and must never retry a failed mount on another disk.
+The [manual kernel workflow](.github/workflows/kernel.yml) uses standard Intel macOS runners in this public repository. The workflow has read-only repository access. There are no artifact uploads or signing credentials.
 
-A manual dispatch from the public repository's default branch is the only trigger. The job has read-only repository access and uses no caches or artifact uploads. The summary records the limitations and component hashes.
+* **SWEET board components** checks the pinned public header ABI, builds two experimental archives for ARM64 and ARM64e, checks imports, and runs synthetic memory, device and interrupt tests. These archives cover the board modules only. They cannot substitute for a complete platform library.
+* **RELEASE ARM64 SWEET** adds the target to a clean ephemeral Apple checkout and invokes the XNU build. This job propagates dependency and kernel failures. The native SDK supplies the tools. A separate temporary directory holds AvailabilityVersions, installed XNU headers and libfirehose. The [older component workflow](.github/workflows/macos.yml) exercises only the independent RAM-root checks.
 
-The memory-device registration candidate compiles against declarations extracted from the verified public XNU source. Its ARM64 object may import only the three XNU memory-device APIs. Native tests supply mock implementations. A missing or conflicting reservation, a preexisting unit zero, an inconsistent device ID, an invalid translation or a mismatched returned range stops the model. The tests assume serialized calls and a separately verified memory map. No XNU source is patched or executed.
+## Board work
+
+[stage.py](board/stage.py) checks the exact upstream revision, registers the target, adds board modules to the platform expert and checks the paths changed. It leaves the Apple configuration files and security tree intact. The cache line and granule settings describe required geometry, subject to hardware verification. The target keeps the ARM64e call ABI and requires page-table protection, kernel integrity, and secure BSD root validation.
+
+* [Boot memory](board/boot/sweet_boot.c) validates a packed single-bank layout with 16 KiB pages, a 16 MiB RAM disk, one tree page and one boot-arguments page. [Handoff](board/handoff.c) compares the kernel extent and original boot-argument address, validates the live device-tree translation and checks the memory disk in 4 KiB units. This assumes a trusted loader has verified the actual RAM bank and image. It cannot prove physical ownership.
+* [Root selection](board/root.inc) requires an exact md0 request, rejects conflicts and checks the device before mounting. A failed mount stops the attempt. The original post-mount secure-root call remains mandatory. A platform implementation must provide real affirmative validation. The lab does not provide trust anchors or authenticate disk content.
+* [Storage restrictions](board/storage.py) restrict BSD block registration and dynamic disk character registration, deny generic memory-device creation, limit the private path to one reservation and reject polled file opening and low-level polled I/O. [Unit tests](board/test_storage.c) exercise the policy predicates. The original standalone denial backend is a test fixture outside the kernel build.
+* [Interrupt and timer code](board/irq/README.md) implements a single-CPU GICv3 virtual-timer diagnostic. No live dispatch or MMIO mapping is activated. Verified non-secure ownership and a platform interrupt implementation are still required.
+
+## Remaining requirements
+
+Apple's [build instructions](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/README.md#L23-L170) and [platform link rule](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/makedefs/MakeInc.def#L1147-L1156) identify additional build inputs. An Apple KDK alone would not implement SWEET. The board requires working platform initialization, interrupts, page-table and executable-memory protection, an authenticated boot chain, a compatible filesystem implementation, and a complete platform support library. An ARM64e archive proves compiler output only. No phone compatibility is established.
+
+A storage isolation audit must cover all linked drivers, raw character devices, panic and power-management paths, NVRAM, direct MMIO and DMA. Device recovery and full-system behavior remain untested. A component pass or even a successful kernel link cannot establish safe deployment.

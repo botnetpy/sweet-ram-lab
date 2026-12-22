@@ -38,7 +38,15 @@ insert(config, '#ifndef HAS_UNCORE_CTRS', '''#ifdef ARM64_BOARD_CONFIG_SWEET
 #define MAX_CPUS 8
 #define MAX_CPU_CLUSTERS 2
 #define MAX_CPU_CLUSTER_PHY_ID 7
+#define __ARM_16K_PG__ 1
 #endif
+
+''', before=True)
+cpu = 'osfmk/arm64/proc_reg.h'
+insert(cpu, '#elif defined (VMAPPLE)\n\n/* I-Cache. */', '''#elif defined(ARM64_BOARD_CONFIG_SWEET)
+/* Required geometry, checked independently before any future boot. */
+#define MMU_I_CLINE 6
+#define MMU_CLINE 6
 
 ''', before=True)
 
@@ -67,6 +75,12 @@ insert(init, '\tconst_boot_args = *args;', '''#if defined(ARM64_BOARD_CONFIG_SWE
 ''', before=True)
 insert(io, '#include <pexpert/pexpert.h>', '''
 #if defined(ARM64_BOARD_CONFIG_SWEET)
+#if !CONFIG_PMAP_PPL && !CONFIG_SPTM
+#error SWEET requires protected page tables
+#endif
+#if !defined(__arm64e__) || !__has_feature(ptrauth_calls)
+#error SWEET requires the protected ARM64e calling convention
+#endif
 #include <arm/machine_routines.h>
 #include "../../pexpert/arm/sweet/handoff.h"
 extern uint64_t sweet_original_args_va;
@@ -116,7 +130,7 @@ for src in [Path('binding.c'), board/'handoff.c', board/'boot/sweet_boot.c',
     with (root/listing).open('a') as f:
         f.write('\n'+target.relative_to(root).as_posix()+' standard\n')
 
-changed = {defs,config,bsd,init,io,listing}
+changed = {defs,config,bsd,init,io,listing,cpu}
 changed |= restrict_storage(root,insert)
 if set(git('diff','--name-only').splitlines()) != changed:
     raise SystemExit('unexpected change to Apple sources')
@@ -126,7 +140,7 @@ for line in git('diff','--numstat').splitlines():
         raise SystemExit(f'unexpected removal in {name}')
 if not git('grep','-F','IOSecureBSDRoot(', '--', bsd):
     raise SystemExit('secure BSD root validation missing')
-git('diff','--exit-code','--','config','osfmk/arm64','security')
+git('diff','--exit-code','--','config','security')
 git('diff','--check')
 print(git('diff','--stat'))
-print('SWEET target staged. Upstream kernel security options and CPU implementation unchanged.')
+print('SWEET target staged. Upstream kernel security options unchanged.')

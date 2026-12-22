@@ -12,6 +12,9 @@ xcrun clang "${flags[@]}" board/irq/{test_irq,sweet_irq}.c -o "$out/irq"
 echo 'Single-CPU GICv3 timer model passed' | tee -a "$GITHUB_STEP_SUMMARY"
 xcrun clang "${flags[@]}" board/test_storage.c -o "$out/storage"
 "$out/storage" | tee -a "$GITHUB_STEP_SUMMARY"
+xcrun clang++ -std=c++17 -Wall -Wextra -Werror -I . -I xnu/pexpert -DARM64_BOARD_CONFIG_SWEET \
+    board/test_root.cpp -o "$out/registry"
+"$out/registry" | tee -a "$GITHUB_STEP_SUMMARY"
 sed -n 's/ mdevadd(/ sweet_md0_add(/p' "$out/md_api.h" > "$out/private.h"
 cat "$out/private.h" >> "$out/md_api.h"
 flags+=(-DARM64_BOARD_CONFIG_SWEET)
