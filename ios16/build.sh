@@ -118,11 +118,12 @@ if name == 'kernel':
     objs = Path('xnu/BUILD/obj/RELEASE_ARM64_SWEET')
     paths = [p for p in objs.rglob('*') if p.is_file() and p.stat().st_size]
     counts = Counter(p.suffix for p in paths if p.name != 'genassym.o')
-    board = {'sweet_boot','sweet_adt','sweet_irq','sweet_irq_el1','handoff',
+    board = {'start','pmap','locore','pcb','cswitch','machine_routines_asm','cpu','machine_routines',
+             'sweet_boot','sweet_adt','sweet_irq','sweet_irq_el1','handoff',
              'sweet_binding','memdev','vfs_subr','arm_init','IOKitBSDInit','bsd_init'}
     print('SWEET16 observed units',sorted(p.name for p in paths if p.stem in board and p.suffix in {'.o','.cpo'}))
     for opt in ('CONFIG_ENFORCE_SIGNED_CODE','CONFIG_KERNEL_INTEGRITY','CONFIG_SECURE_BSD_ROOT',
-                'CONFIG_PMAP_PPL','KPC','KPERF','CONFIG_EMBEDDED'):
+                'CONFIG_PMAP_PPL','KPC','KPERF','CONFIG_EMBEDDED','NOS_ARM_PMAP','NOS_ARM_ASM'):
         definitions = set()
         for file in paths:
             if file.name not in ('.CFLAGS','config.h','config.cflags','config.cppflags'):
@@ -182,11 +183,17 @@ incs="-I$sdk/usr/local/include/kernel -I$sdkpath/usr/local/include/kernel"
 platform="-I$headers/PrivateHeaders/platform -I$headers/Headers/platform"
 platform="$platform -I$sdkpath/System/Library/Frameworks/Kernel.framework/PrivateHeaders/platform"
 libs="-L$sdk/usr/local/lib/kernel -L$sdkpath/usr/local/lib/kernel -L$sdkpath/usr/local/lib/kernel/platform"
-step kernel "${SWEET16_KERNEL_SECONDS:-480}" make -C xnu -k -j4 "${args[@]}" \
+kernel_result=0
+step kernel "${SWEET16_KERNEL_SECONDS:-1320}" make -C xnu -k -j4 "${args[@]}" \
     ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64 \
     "INCFLAGS_SDK=$incs" "INCFLAGS_PLATFORM=$platform" "LDFLAGS_KERNEL_SDK=$libs" \
-    TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels
+    TARGET_CONFIGS='RELEASE ARM64 SWEET' install_kernels || kernel_result=$?
+if ((kernel_result)); then
+    python3 ios16/audit_storage.py --partial || echo 'SWEET16 partial storage audit has findings'
+    exit "$kernel_result"
+fi
 test "$deps" -eq 0
+python3 ios16/audit_storage.py
 
 python3 - <<'PY'
 from pathlib import Path

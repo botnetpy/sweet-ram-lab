@@ -149,6 +149,21 @@ def apply_devices(work):
 
 def apply_root(work):
     io = (work/IO).read_text()
+    # This is a diagnostic with no persistent recovery state. The only
+    # supported response to a recovery request is a reported failure.
+    recovery = 'IOSetRecoveryBoot(bsd_bootfail_mode_t mode, uuid_t volume_uuid, boolean_t reboot)\n{\n'
+    boundary = '\treturn true;\n}\n\nkern_return_t\nIOFindBSDRoot('
+    require(io.count(boundary) == 1 and io.count(recovery) == 1, 'Unknown recovery helper')
+    end = io.index(boundary)+len('\treturn true;\n')
+    io = io[:end]+'#endif\n'+io[end:]
+    io = splice(io, recovery, GUARD+'''	(void)mode;
+	(void)volume_uuid;
+	(void)reboot;
+	return false;
+#else
+''')
+    ordered(io, recovery, GUARD, 'return false;', '#else', 'PEWriteNVRAMProperty(',
+            'nvram->sync();', 'PEHaltRestart(', 'return true;\n#endif\n}', 'IOFindBSDRoot(')
     io = splice(io, '#include <pexpert/pexpert.h>\n', guarded('''#include <arm/machine_routines.h>
 #include "../../pexpert/arm/sweet/handoff.h"
 extern uint64_t sweet_original_args_va;
@@ -165,6 +180,11 @@ static uint64_t sweet_to_physical(uint64_t v) { return ml_static_vtop(v); }'''))
 \t\t\t}'''))
     io = splice(io, '\tif ((!matching) && rdBootVar[0]) {',
                 guarded('\tpanic("SWEET refuses media fallback");'), True)
+    io = splice(io, '\tmatching = IOService::serviceMatching("IOPlatformExpert");\n',
+                guarded('\tif (!matching || !functionName || !rootName || strcmp(rootName, "md0")) {\n'
+                        '\t\tpanic("SWEET secure-root lookup failed");\n\t}'))
+    io = splice(io, '\tassert(pe);\n\t// Returns kIOReturnNotPrivileged is the root device is not secure.\n',
+                guarded('\tif (!pe) { panic("SWEET missing secure-root provider"); }'))
     io = splice(io, '\tif (result == kIOReturnNotPrivileged) {\n\t\tmdevremoveall();\n\t}\n',
                 guarded('''\tif (result != kIOReturnSuccess) {
 \t\tpanic("SWEET requires affirmative secure-root validation");
@@ -188,17 +208,26 @@ static uint64_t sweet_to_physical(uint64_t v) { return ml_static_vtop(v); }'''))
     bsd = splice(bsd, '\tIOSecureBSDRoot(rootdevice);\n', guarded('''\tif (!mountlist.tqh_first || !(mountlist.tqh_first->mnt_flag & MNT_RDONLY)) {
 \t\tpanic("SWEET requires a read-only mount");
 \t}'''))
+    # XNU normally skips this check for a RAM disk. Require the filesystem
+    # to authenticate the mounted root as well as the platform response.
+    bsd = splice(bsd, '\tif (!bsd_rooted_ramdisk()) {\n\t\tboolean_t require_rootauth = FALSE;',
+                 guarded('''\tif (!bsd_rooted_ramdisk() || rootvnode == NULLVP ||
+\t    VNOP_IOCTL(rootvnode, FSIOC_KERNEL_ROOTAUTH, NULL, 0, vfs_context_kernel()) != 0) {
+\t\tpanic("SWEET RAM root authentication failed");
+\t}'''), True)
     bsd = splice(bsd, '\timageboot_type_t imageboot_type = imageboot_needed();\n',
                  guarded('\tif (imageboot_type) { panic("SWEET rejects image root replacement"); }'))
     bsd = splice(bsd, '\tif (bsdmgroot_bootable()) {\n',
                  guarded('\t\tpanic("SWEET rejects base system media");'))
     ordered(bsd, 'if (0 == (err = vfs_mountroot()))', 'SWEET RAM root mount failed',
             'rootdevice[0] =', 'IOSecureBSDRoot(rootdevice);', 'mnt_flag & MNT_RDONLY',
-            'VFS_ROOT(mountlist.tqh_first', 'FSIOC_KERNEL_ROOTAUTH',
+            'VFS_ROOT(mountlist.tqh_first', 'FSIOC_KERNEL_ROOTAUTH', 'SWEET RAM root authentication failed',
+            'boolean_t require_rootauth = FALSE;', 'FSIOC_KERNEL_ROOTAUTH',
             'SWEET rejects image root replacement', 'imageboot_setup(imageboot_type);',
             'SWEET rejects base system media', 'bsd_find_basesystem_dmg(dmgpath,',
             'err = IOFindBSDRoot(', 'SWEET rejected root selection', 'strlcpy(rootdevice, "sd0a"')
     (work/BSD).write_text(bsd)
+    print('SWEET16 recovery NVRAM writes excluded and RAM filesystem authentication required')
     print('SWEET 8796 staged validated md0 handoff, single read-only mount and mandatory secure-root response.')
 
 
